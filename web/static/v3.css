@@ -1,0 +1,33 @@
+main{flex:1;display:flex;min-height:0}
+#tabs{width:220px;flex:none;background:#f6f8fa;border-right:1px solid var(--line);overflow:auto;padding:8px 0;display:flex;flex-direction:column}
+#tabs button{display:block;width:100%;text-align:left;border:0;border-left:3px solid transparent;border-bottom:0;background:none;padding:8px 14px 8px 28px;font:inherit;color:#33414f;cursor:pointer}
+#tabs button.top{padding-left:14px;font-weight:600;color:#1d2a38}
+#tabs button:hover{background:#e8edf3}
+#tabs button.active{background:#dfe9f6;border-left-color:#2b6cb0;color:#10253f;font-weight:600;border-bottom:0}
+#tabs .grp{margin:2px 0}
+#tabs .gh{padding:8px 14px 4px;font-weight:600;color:#1d2a38}
+.v3head{display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.v3head h2{margin:0;font-size:17px}
+.v3head .legend{flex:1;min-width:240px}
+.v3head input[type=search]{padding:4px 8px;border:1px solid #b9c2cd;border-radius:2px;font:inherit;width:240px}
+.pg h3{margin:18px 0 6px;font-size:14px}
+.v3cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:6px}
+.v3card{background:#fff;border:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.v3card small{color:var(--mu)}.v3card b{font-size:22px;font-weight:600}.v3card span{color:var(--mu);font-size:12px}
+.v3card.bad{border-color:#d1322f}.v3card.bad b{color:#d1322f}
+.v3alerts{background:#fff;border:1px solid var(--line)}
+.v3alerts a{display:block;padding:6px 12px;border-bottom:1px solid #e6eaee;cursor:pointer}.v3alerts a:hover{background:#eef3f9}
+table.v3t{font-size:13px;border:1px solid var(--line);box-shadow:none}
+table.v3t th{background:#f3f5f8;padding:5px 10px;white-space:nowrap}
+table.v3t td{padding:4px 10px;vertical-align:middle;white-space:nowrap}
+.st{white-space:nowrap}
+table.v3t tbody tr:hover{background:#f0f5fb}
+table.v3t tr.pend{color:#7a8794;font-style:italic}
+.v3m{display:inline-flex;align-items:center;gap:6px;width:120px}
+.v3m .tr{flex:1;height:6px;background:#e3e8ee;border-radius:1px;overflow:hidden}
+.v3m i{display:block;height:100%}
+.v3m b{font-weight:400;font-size:12px;margin-left:auto}
+.v3b{border:1px solid #b9c2cd;background:#f3f5f8;border-radius:2px;padding:2px 8px;margin-right:4px;font:inherit;font-size:12px;cursor:pointer}
+.v3b:hover{background:#2a2e34;color:#fff}
+.v3b.off{opacity:.6}
+table.v3t tr.grp td{background:#e8eef7;font-weight:600;color:#2d4a73}

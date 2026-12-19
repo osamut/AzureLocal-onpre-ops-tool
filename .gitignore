@@ -1,0 +1,6 @@
+*.exe
+/hvcm
+
+scripts/sample/
+hvcm-messages.log
+logs/

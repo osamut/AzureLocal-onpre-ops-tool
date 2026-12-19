@@ -1,0 +1,60 @@
+/* 表示モード切り替え */
+header{flex-wrap:wrap}
+header h1,#tabs2 button{white-space:nowrap}
+body #tabs{display:none}
+body[data-ui=tree][data-page=cluster] #tabs{display:flex}
+.uimode{margin-left:auto;font-size:12px;color:var(--mu);display:inline-flex;align-items:center;gap:6px}
+.uimode select{font:inherit;padding:3px 6px;border:1px solid #b9c2cd;border-radius:3px;background:#fff}
+.uimode + #upd{margin-left:12px}
+
+/* シンプル (リスト) 表示。vol1 の見た目を v2.css と衝突しない名前で再定義 */
+.s1 h2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:16px}
+.ico1{display:inline-flex;vertical-align:middle;margin-right:6px}
+.nm1{display:inline-flex;align-items:center}
+.spark1{display:block;width:140px;max-width:100%;height:32px;background:#fafafa;border:1px solid #eee;border-radius:3px;margin-top:2px}
+table.perf1{table-layout:fixed;max-width:none}
+table.perf1 td,table.perf1 th{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table.perf1 th{position:relative;padding-right:10px}
+table.perf1 td{vertical-align:top}
+.nic1{margin-bottom:4px}.nic1 .sub{white-space:normal}
+table.perf1 td.act{white-space:normal;overflow:visible;text-overflow:clip}
+table.perf1 td.act button,table.perf1 td.act a.btn{margin:0 4px 4px 0}
+#s-vm-hint.busy{color:#2b7de9;font-weight:600;animation:hvpulse 1s ease-in-out infinite}
+table.perf1.refreshing thead th{animation:hvpulse 1s ease-in-out infinite;box-shadow:inset 0 -3px 0 #2b7de9}
+body[data-sdn="0"] [data-tab="sdn"],body[data-sdn="0"] #tab-sdn{display:none!important}.cfg label.chk{display:flex;align-items:center;gap:6px}.cfg label.chk input{width:auto}
+[hidden]{display:none!important}
+dialog form.cfg{gap:10px 14px;padding:4px 8px}dialog form.cfg.two{min-width:560px;grid-template-columns:1fr 1fr}
+dialog form.cfg h3{grid-column:1/-1;margin:0 0 4px;padding-bottom:8px;border-bottom:2px solid #0078d4;color:#0078d4}
+dialog form.cfg .fsec{grid-column:1/-1;margin:8px 0 0;font-size:13px;color:#444;border-left:4px solid #0078d4;padding-left:8px;background:#f3f8fd}
+dialog form.cfg label{font-size:12px;color:#555}
+dialog form.cfg label.wide,dialog form.cfg .row{grid-column:1/-1}
+dialog form.cfg input,dialog form.cfg select{padding:6px 8px;border:1px solid #bbb;border-radius:4px;font-size:13px;color:#000}
+dialog form.cfg input:focus,dialog form.cfg select:focus{outline:2px solid #0078d4;border-color:#0078d4}
+dialog form.cfg label.chk{display:flex;align-items:center;gap:8px;font-size:13px}
+dialog form.cfg .row{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+dialog form.cfg .row button[type=submit]{background:#0078d4;color:#fff;border:0;border-radius:4px;padding:6px 18px}
+dialog{border:0;border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,.3)}
+#tab-settings .cfgcard{max-width:760px;background:#fff;border:1px solid #d5dde6;border-radius:10px;box-shadow:0 2px 10px rgba(0,40,90,.08);overflow:hidden}
+#tab-settings .cfghead{display:flex;gap:14px;align-items:center;padding:16px 20px;background:linear-gradient(90deg,#0b5cad,#2b88d8);color:#fff}
+#tab-settings .cfghead h2{margin:0;color:#fff}#tab-settings .cfghead .hint{margin:4px 0 0;color:#e4f0fc;font-size:12px}
+#tab-settings .cfgico{font-size:30px}
+#tab-settings form.cfgform{max-width:none;grid-template-columns:1fr 1fr;gap:10px 16px;padding:16px 20px 20px}
+#tab-settings .fsec{grid-column:1/-1;margin:8px 0 0;font-size:13px;color:#0b5cad;border-left:4px solid #0078d4;padding-left:8px;background:#f3f8fd}
+#tab-settings label{font-size:12px;color:#555}#tab-settings label.wide,#tab-settings .row,#tab-settings pre{grid-column:1/-1}
+#tab-settings input:not([type=checkbox]){padding:7px 9px;border:1px solid #bbb;border-radius:4px;font-size:13px}
+#tab-settings input:focus{outline:2px solid #0078d4;border-color:#0078d4}
+#tab-settings label.chk{font-size:13px}
+#tab-settings #cfg-save{background:#0078d4;color:#fff;border:0;border-radius:4px;padding:8px 22px;font-size:13px;cursor:pointer}
+#tab-settings #cfg-save:hover{background:#106ebe}
+#tab-settings .req{color:#d1322f;font-style:normal;font-size:12px;font-weight:600}#tab-settings .opt{color:#6b7785;font-style:normal;font-size:12px;font-weight:400}
+#tab-settings .cfgnote{grid-column:1/-1;font-size:12px;line-height:1.6;color:#33475b;background:#eef6fd;border:1px solid #c8def4;border-radius:6px;padding:8px 12px}
+body[data-dns="0"] [data-tab="dns"],body[data-dns="0"] #tab-dns{display:none!important}
+.rolebox{margin:14px 12px}.rolebox h4{margin:0 0 6px}.dnsum{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 12px}.dnsum span{background:#eef4fb;border:1px solid #cfe0f3;border-radius:6px;padding:4px 10px}.rlist{color:#566472;font-size:12px}
+.notebox{margin:18px 0}.notebox input,.notebox textarea{width:100%;box-sizing:border-box;font:inherit;padding:4px 6px}.notebox textarea{min-height:32px;resize:vertical}.notebox td{vertical-align:top}.notebox .row{margin-top:8px;display:flex;gap:8px;align-items:center}
+.cnamebar,.cnamechip{color:#2a5d9f;font-size:13px}.cnamebar{margin:10px 12px 0}.cnamechip{font-weight:400;margin-left:10px;background:#eef4fb;border:1px solid #cfe0f3;border-radius:12px;padding:1px 10px}
+.rolebox.compact{max-width:900px;margin:26px auto 40px;padding:10px 14px;background:#fff;border:1px solid #dbe3ec;border-radius:8px;font-size:12px}.rolebox.compact h4{font-size:13px;margin:0 0 8px}.rolebox.compact table{font-size:12px}.rolebox.compact td,.rolebox.compact th{padding:3px 8px}
+.ldbox{display:flex;align-items:center;gap:10px;padding:18px;color:#2a5d9f;background:#f3f8fe;border:1px dashed #9cc0e8;border-radius:8px;font-weight:600}.ldbox .spin{width:18px;height:18px}
+.dzone{border:1px solid #dbe3ec;border-radius:8px;margin:8px 0;background:#fff}.dzone>summary{cursor:pointer;padding:8px 12px;font-weight:600;display:flex;gap:10px;align-items:center}.dzone>summary small{font-weight:400;color:#566472}.dzone .dz{padding:0 12px 10px}.dtool{display:flex;gap:8px;align-items:center;margin:8px 0}
+
+.rolebox.compact{max-width:1100px;overflow:hidden}.rolebox.compact table{width:100%;table-layout:fixed}.rolebox.compact th,.rolebox.compact td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;vertical-align:top;overflow:visible;text-overflow:clip;max-width:none}
+.rolebox.compact th:nth-child(1),.rolebox.compact td:nth-child(1){width:24%}.rolebox.compact th:nth-child(2),.rolebox.compact td:nth-child(2){width:15%}.rolebox.compact th:nth-child(3),.rolebox.compact td:nth-child(3){width:9%}.rolebox.compact th:nth-child(4),.rolebox.compact td:nth-child(4){width:11%}

@@ -1,0 +1,157 @@
+﻿<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Azure Local オンプレ運用支援ツール 統合版</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="v2.css">
+<link rel="stylesheet" href="v3.css">
+<link rel="stylesheet" href="v1.css">
+</head>
+<body data-ui="hier" data-sdn="0">
+<header>
+  <h1>Azure Local オンプレ運用支援ツール <small>統合版</small></h1>
+  <nav id="tabs2"></nav>
+  <label class="uimode" title="画面の見せ方を切り替えます (内部の動作は同じです)">表示
+    <select id="ui-mode">
+      <option value="hier">ビジュアル</option>
+      <option value="simple">シンプル (リスト)</option>
+      <option value="tree">ツリーメニュー</option>
+    </select></label>
+  <span id="upd" class="hint"></span>
+  <button id="refresh" title="今すぐ全情報を再取得">↻ 更新</button>
+  <span id="stale" class="badge bad" hidden title="前回取得したデータを表示しています。最新情報を取得すると自動で置き換わります">キャッシュ表示 (最新情報を取得中…)</span><span id="conn" class="badge">接続中…</span>
+</header>
+<main>
+  <nav id="tabs">
+    <button data-tab="home" class="top active">ホーム</button>
+    <div class="grp"><div class="gh">ホスト</div>
+      <button data-tab="hosts">ホスト一覧</button></div>
+    <div class="grp"><div class="gh">クラスター運用</div>
+      <button data-tab="maint">ノードのメンテナンス</button>
+      <button data-tab="csv">CSV の状態と所有ノード</button>
+      <button data-tab="storage">ストレージ</button>
+      <button data-tab="network">ネットワーク (ATC / HUD)</button>
+      <button data-tab="roles">クラスターの役割 (VM 以外)</button>
+      <button data-tab="dns">DNS</button>
+      <button data-tab="sdn">SDN</button></div>
+    <button data-tab="oplog" class="top">操作ログ</button>
+  </nav>
+  <div id="canvas">
+    <!-- 階層ビュー -->
+    <section id="tab-cluster" hidden>
+      <div class="tool"><span class="legend">色 = 論理ネットワーク (VLAN)。線 = 物理 NIC と論理ネットワークの接続。      左クリック = 詳細 / 右クリック = 操作メニュー。</span><span style="flex:1"></span><label class="legend">VM の幅 <input type="range" id="vm-w" min="120" max="360" step="10" value="180" style="vertical-align:middle;width:120px"></label> <button class="tbtn js-newvm">＋ 仮想マシンを作成</button> <select class="vm-group" title="グループ化"><option value="none">グループなし</option><option value="net">ネットワーク別</option></select></div>
+      <div class="cluster"><div class="cframe"><div class="cbody" id="cbody"><svg id="links"></svg><div class="nodes" id="cnodes"><div class="empty loading">読み込み中…</div></div><div id="netzone"></div></div></div>
+        <div class="rolebox compact"><h4>クラスターの役割 <small class="legend">仮想マシン以外</small></h4><div class="js-roles"></div></div>
+        <div class="cbase"><svg viewBox="0 0 40 40"><g stroke="#8fb4e0" stroke-width="2.2" fill="none"><path d="M20 6 L33 13.5 L33 26.5 L20 34 L7 26.5 L7 13.5 Z"/><path d="M20 6 L20 20 L33 26.5 M20 20 L7 26.5"/></g><g fill="#fff"><rect x="16" y="2" width="8" height="8"/><rect x="29" y="10" width="8" height="8"/><rect x="3" y="10" width="8" height="8"/><rect x="29" y="24" width="8" height="8"/><rect x="3" y="24" width="8" height="8"/><rect x="16" y="30" width="8" height="8"/></g></svg>
+          <b id="cbname">Hyper-V クラスター</b><span class="pill" id="csum"></span><span style="flex:1"></span><button class="tbtn" id="cmenu">クラスター操作 ▴</button></div></div>
+    </section>
+    <!-- シンプル (リスト) -->
+    <section id="tab-scluster" class="pg s1" hidden>
+      <h2>ノード <span class="cnamechip">🖧 クラスター: <b class="js-cname"></b></span></h2><div id="s-nodes"><div class="empty loading">読み込み中…</div></div>
+      <h2>仮想マシン <button class="primary js-newvm">+ 仮想マシンの作成</button> <button class="js-refresh">↻ 更新</button> <span class="seg" id="s-vm-mode"><button data-mode="simple">簡易</button><button data-mode="detail">詳細</button></span> <small id="s-vm-hint"></small> <select class="vm-group" title="グループ化"><option value="none">グループなし</option><option value="net">ネットワーク別</option></select></h2><div id="s-vms"><div class="empty loading">読み込み中…</div></div>
+      <h2>クラスターの役割 <small class="legend">仮想マシン以外 (ファイルサーバー・クラスターコア・サービスなど)</small></h2><div class="js-roles"></div>
+    </section>
+    <section id="tab-sstorage" class="pg s1" hidden>
+      <h2>クラスター共有ボリューム (CSV) <button class="primary js-newvol">+ ボリュームの作成</button> <button class="js-refresh">↻ 更新</button></h2><div id="s-csvs"><div class="empty loading">読み込み中…</div></div>
+    </section>
+    <section id="tab-snetwork" class="pg s1" hidden>
+      <h2>仮想スイッチ <button class="primary js-newvsw">+ 仮想スイッチを作成</button> <button class="js-refresh">↻ 更新</button></h2><div id="s-vswitches"><div class="empty loading">読み込み中…</div></div>
+    </section>
+    <!-- ツリーメニュー -->
+    <section id="tab-home" class="pg" hidden><div class="cnamebar">🖧 クラスター: <b class="js-cname"></b></div><div id="home-body"><div class="empty ld"><i class="spin"></i>読み込み中…</div></div>
+      <div class="v3head"><h2>仮想マシン</h2><button class="tbtn js-newvm">＋ 仮想マシンを作成</button><select class="vm-group" title="グループ化"><option value="none">グループなし</option><option value="net">ネットワーク別</option></select><input id="vm-q" type="search" placeholder="名前・ノード・IP で絞り込み"><span id="vm-cnt" class="legend"></span></div>
+      <div id="vms-body"></div>
+    </section>
+    <section id="tab-hosts" class="pg" hidden>
+      <div class="v3head"><h2>ホスト一覧</h2><span class="legend">クラスターを構成する物理サーバー。各ホストの設定 (Live Migration・パス・NUMA など) はここから開きます。</span></div>
+      <div id="hosts-body"></div>
+    </section>
+    <section id="tab-maint" class="pg" hidden>
+      <div class="v3head"><h2>ノードのメンテナンス</h2><span class="legend">「一時停止 (ドレイン)」でホスト上の VM を他のノードへ退避してから保守します。保守後は「再開」でフェイルバックします。</span></div>
+      <div id="maint-body"></div>
+    </section>
+    <section id="tab-csv" class="pg" hidden>
+      <div class="v3head"><h2>CSV の状態と所有ノード</h2><span class="legend">クラスター共有ボリュームの状態。所有ノードを移動できます。ボリュームの作成は「ストレージ」タブで行います。</span></div>
+      <div id="csv-body"></div>
+    </section>
+    <!-- 共通 (階層ビュー / ツリーメニュー) -->
+    <section id="tab-storage" hidden>
+      <div class="tool"><span class="legend">下から「物理サーバー＋物理ディスク」→「記憶域プール (S2D)」→「ボリューム (CSV)」。左クリック = 詳細 / 右クリック = 操作メニュー。</span><span style="flex:1"></span><button class="tbtn js-newvol">+ ボリュームの作成</button></div>
+      <div class="stg"><div class="sl">ボリューム (CSV)</div><div class="svols" id="svols"></div>
+        <div class="sl">記憶域プール</div><div id="spool"></div>
+        <div class="sl">物理サーバー ／ 物理ディスク</div><div class="snodes" id="snodes"></div></div>
+    </section>
+    <section id="tab-network" hidden>
+      <div class="tool"><span class="legend">上から「Network HUD (診断)」→「Network ATC intent」→「物理サーバー ／ 物理 NIC」。NIC が intent にまとめられ、HUD が状態を監視します。</span></div>
+      <div class="stg" id="net"><div class="sl">Network HUD (診断)</div><div class="svols" id="nhud"></div>
+        <div class="sl">Network ATC intent</div><div class="nints" id="nint"></div>
+        <div class="sl">物理サーバー ／ 物理 NIC</div><div class="snodes" id="nnodes"></div>
+        <div class="sl">仮想スイッチ <button class="tbtn js-newvsw">+ 仮想スイッチを作成</button></div><div id="vswitches"></div></div>
+    </section>
+    <section id="tab-roles" class="pg" hidden>
+      <div class="v3head"><h2>クラスターの役割 (VM 以外)</h2><span class="legend">仮想マシン以外のクラスター グループ (クラスターコア・ファイルサーバー・汎用サービスなど) と、その所有ノード・リソース。</span></div>
+      <div class="js-roles"></div>
+    </section>
+    <section id="tab-dns" class="pg" hidden>
+      <div class="v3head"><h2>DNS</h2><span class="legend" id="dns-sub">接続設定で指定した DNS サーバーから取得したドメイン情報です。</span></div>
+      <div id="dns-body"></div>
+      <div class="notebox"><h3>📝 管理メモ <small class="legend">システムごとの IP 範囲などを自由に記録できます (このツールの設定と同じフォルダーの hvcm-notes.json に保存)</small></h3>
+        <div id="notes-body"></div>
+        <div class="row"><button class="tbtn" id="note-add">＋ 行を追加</button> <button class="primary" id="note-save">メモを保存</button> <span id="note-msg" class="legend"></span></div></div>
+    </section>
+    <section id="tab-sdn" hidden>
+      <h2>SDN (Network Controller)</h2>
+      <div id="nc"></div>
+      <div id="sdn-kinds"></div>
+    </section>
+    <section id="tab-oplog" hidden>
+      <h2>操作ログ (変更操作と実行した PowerShell) <button id="oplog-reload">↻ 再読み込み</button></h2>
+      <div id="oplog-list"></div>
+    </section>
+    <section id="tab-settings" hidden>
+      <div class="cfgcard">
+        <div class="cfghead"><span class="cfgico">🔌</span><div><h2>接続設定</h2><p class="hint">管理対象のクラスターを指定します。設定は hvcm-config.json に保存され、次回起動時に自動で使われます (パスワードは保存されません)。</p></div></div>
+        <form id="cfg" class="cfg cfgform">
+          <h4 class="fsec">🖥 クラスター <em class="req">(必須)</em></h4>
+          <label class="wide">クラスター名 <b class="req">(必須)</b> <input name="cluster" placeholder="ALCLAB01 (空欄 = ローカルのクラスター)"></label>
+          <h4 class="fsec">🛡 踏み台ホスト <em class="opt">(オプション)</em></h4>
+          <div class="cfgnote wide"><b>踏み台ホストとは?</b> このツールの PC に Hyper-V / フェールオーバークラスターの管理モジュールが無い場合に、PowerShell を代わりに実行させるクラスターのノードや管理サーバーです。<br>
+            <b>空欄</b> = この PC で直接実行 (管理モジュールとクラスター管理権限が必要。ユーザー/パスワードは使いません)。<br>
+            <b>指定</b> = そのホストへ Invoke-Command で接続して実行し、結果だけを受け取ります (下の管理ユーザー/パスワードで接続)。</div>
+          <label class="wide">踏み台ホスト <b class="opt">(オプション)</b> <input name="remoteHost" placeholder="ALNODE01 (空欄 = この PC で実行。ユーザー/パスワードは踏み台指定時のみ使用)"></label>
+          <label>管理ユーザー <input name="remoteUser" placeholder="OSAMUT\labadmin (空欄 = 現在のユーザー)"></label>
+          <label>パスワード <input name="password" type="password" autocomplete="off" placeholder="保存されません"></label>
+          <h4 class="fsec">🔎 DNS <em class="opt">(オプション)</em></h4>
+          <label class="chk wide"><input name="dns" type="checkbox"> DNS サーバーからドメイン情報を取得する</label>
+          <label id="dns-row" class="wide" hidden>DNS サーバー <input name="dnsServer" placeholder="DC01.contoso.local (DNS サーバーの役割を持つサーバー。DnsServer モジュールが必要)"></label>
+          <h4 class="fsec">🌐 SDN</h4>
+          <label class="chk wide"><input name="sdn" type="checkbox"> SDN (Network Controller) を管理する</label>
+          <label id="nc-row" class="wide" hidden>Network Controller URI <input name="ncUri" placeholder="https://NC01.contoso.local"></label>
+          <div class="row"><button type="button" id="cfg-save">保存して接続テスト</button></div>
+          <pre id="cfg-result"></pre>
+        </form>
+      </div>
+    </section>
+  </div>
+  <aside id="side"><h3>選択なし</h3><div class="k">ヒント</div>サーバー・VM・NIC・ボリュームなどを左クリックで詳細、右クリックで操作メニュー。</aside>
+</main>
+<dialog id="dlg">
+  <form method="dialog">
+    <h3 id="dlg-title"></h3>
+    <textarea id="dlg-body" rows="16" spellcheck="false"></textarea>
+    <div class="row"><button value="cancel" type="submit">キャンセル</button><button id="dlg-ok" value="ok" type="submit">保存</button></div>
+  </form>
+</dialog>
+<div id="menu"></div>
+<div id="toast"></div>
+<script src="app.js"></script>
+<script src="v2.js"></script>
+<script src="v3.js"></script>
+<script src="sdn.js"></script>
+<script src="v1.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
+

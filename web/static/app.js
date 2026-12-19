@@ -1,0 +1,563 @@
+"use strict";
+// Vanilla JS UI. All dynamic text is set via textContent (no innerHTML) to avoid XSS.
+const $ = (s) => document.querySelector(s);
+const state = { data: {}, nodeNames: [], pending: {} };
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : String(c));
+  return e;
+}
+const JA = { Running: "実行中", Off: "停止", Paused: "一時停止", Saved: "保存済み", Starting: "起動中…", Stopping: "停止中…", Restarting: "再起動中…",
+
+  Pausing: "一時停止中…", Migrating: "移行中…", Deleting: "削除中…", Up: "稼働", Down: "停止", Online: "オンライン", Offline: "オフライン",
+
+  Unreachable: "到達不可", Healthy: "正常", Degraded: "低下", enabled: "有効", disabled: "無効" };
+
+const st = (s) => h("span", { class: "st " + s }, JA[s] || s);
+const bar = (pct) => h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, Math.max(0, pct))}%` }));
+
+function toast(msg, err) {
+  const t = h("div", { class: err ? "err" : "ok" }, h("span", { class: "msg" }, msg),
+    h("button", { class: "x", title: "閉じる", onclick: () => t.remove() }, "×"));
+  $("#toast").append(t);
+  if (!err) setTimeout(() => t.remove(), 8000);
+}
+
+async function api(method, url, body) {
+  const r = await fetch(url, {
+    method,
+    headers: body ? { "Content-Type": "application/json", "X-Hvcm-Request": "1" } : { "X-Hvcm-Request": "1" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || j.status || r.statusText);
+  return j;
+}
+
+// Turns raw PowerShell errors into a short message with a hint where the cause is known.
+function friendlyErr(m) {
+  m = String(m || "");
+  const hints = [
+    [/Access is denied|Access Denied|アクセスが拒否/i, "アクセスが拒否されました。実行ユーザーの権限(クラスター管理者・Hyper-V 管理者)と二段階認証(CredSSP/Kerberos 委任)を確認してください"],
+    [/does not have sufficient eligible resources|Not Supported Extended information/i, "ストレージ プールの空き容量が足りません。サイズを小さくするか「可変 (シン)」を選んでください"],
+    [/The file exists|0x80070050/i, "同名のファイルが既に存在します"],
+    [/DynamicAllocationBlocked/i, "動的 IP が使えないため固定 IP を自動割り当てします。再度お試しください"],
+    [/WinRM|cannot connect to the remote|RPC server is unavailable/i, "リモート接続に失敗しました。ノード/管理ホストの状態と名前解決を確認してください"],
+  ];
+  for (const [re, t] of hints) if (re.test(m)) return t;
+  const cut = m.search(/\s+At line:|\s+\+ CategoryInfo/);
+  m = (cut > 0 ? m.slice(0, cut) : m).replace(/^powershell: exit status \d+:\s*/, "").trim();
+  return m.length > 600 ? m.slice(0, 600) + "…" : m;
+}
+
+// Re-reads everything after a change; the delayed repeats catch state that settles a few seconds later
+// (a new VM registering with the cluster, a volume appearing as CSV).
+function afterOp() {
+  const go = () => { api("POST", "/api/refresh").catch(() => {}); if (typeof loadPerf === "function") loadPerf(); };
+  go();
+  setTimeout(go, 3000);
+  setTimeout(go, 10000);
+}
+
+// Runs a mutating call, follows the async job until it finishes.
+async function op(method, url, body, label) {
+  try {
+    const { jobId } = await api(method, url, body);
+    toast(label + " 実行中…");
+    for (;;) {
+      const j = await api("GET", "/api/jobs/" + jobId);
+      if (j.status === "done") { toast(label + " 完了"); afterOp(); return true; }
+      if (j.status === "failed") { toast(label + " できませんでした: " + friendlyErr(j.error), true); afterOp(); return false; }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  } catch (e) { toast(label + " できませんでした: " + friendlyErr(e.message), true); return false; }
+}
+
+// Optimistic VM operation: show the transitional state at once, then the expected one; the next refresh reconciles.
+state.busy = {};
+const vmShow = () => renderers.vms(state.data.vms || []);
+async function vmop(vm, busy, expected, method, url, body, label) {
+  state.busy[vm.id] = busy;
+  vmShow();
+  const ok = await op(method, url, body, label);
+  delete state.busy[vm.id];
+  if (ok && expected) vm.state = expected;
+  vmShow();
+  api("POST", "/api/refresh").catch(() => {});
+  return ok;
+}
+
+function table(cols, rows, rowFn) {
+  if (!rows || !rows.length) return h("div", { class: "empty" }, "項目がありません");
+  return h("table", {}, h("thead", {}, h("tr", {}, cols.map((c) => typeof c === "string" ? h("th", {}, c) : h("th", { class: "sortable", title: "クリックで並べ替え", onclick: c.onSort }, c.label + (c.mark || ""))))),
+    h("tbody", {}, rows.map(rowFn)));
+}
+
+const renderers = {};
+
+function deleteVM(vm) {
+  if (!confirm(`${vm.node} 上の仮想マシン "${vm.name}" を削除しますか?\n電源を切り、クラスターから削除されます。`)) return;
+  const files = confirm(`VM のディスクファイル (VHDX) とフォルダーも削除しますか?\nOK = ファイルも削除 (元に戻せません)\nキャンセル = ファイルは残す`);
+  vmop(vm, "Deleting", null, "DELETE", `/api/vms/${encodeURIComponent(vm.id)}${files ? "?deleteFiles=1" : ""}`, null, `VM 削除: ${vm.name}`)
+    .then((ok) => { if (ok) { state.data.vms = (state.data.vms || []).filter((v) => v.id !== vm.id); vmShow(); } });
+}
+
+function console_(vm) {
+  api("POST", `/api/vms/${encodeURIComponent(vm.id)}/console`).then(() => toast("コンソールを開きました: " + vm.name)).catch((e) => toast("コンソール失敗: " + e.message, true));
+}
+
+function quickMigrateSelect(vm) {
+  const sel = h("select", { onchange: () => {
+    if (sel.value) { const dest = sel.value; vmop(vm, "Migrating", null, "POST", `/api/vms/${encodeURIComponent(vm.id)}/migrate`, { destination: dest, type: "quick" }, `クイックマイグレーション: ${vm.name} → ${dest}`); }
+    sel.value = "";
+  } }, h("option", { value: "" }, "クイックマイグレーション…"),
+    state.nodeNames.filter((n) => n !== vm.node).map((n) => h("option", { value: n }, n)));
+  return sel;
+}
+
+
+function migrateSelect(vm) {
+  const sel = h("select", { onchange: () => {
+    if (sel.value) { const dest = sel.value; vmop(vm, "Migrating", null, "POST", `/api/vms/${encodeURIComponent(vm.id)}/migrate`, { destination: dest }, `ライブマイグレーション: ${vm.name} → ${dest}`); }
+    sel.value = "";
+  } }, h("option", { value: "" }, "ライブマイグレーション…"),
+    state.nodeNames.filter((n) => n !== vm.node).map((n) => h("option", { value: n }, n)));
+  return sel;
+}
+
+const refresh = () => api("POST", "/api/refresh").then(() => { toast("更新しています…"); if (typeof loadPerf === "function") loadPerf(); }).catch((e) => toast(e.message, true));
+
+// Server-side file browser: lists folders and ISO files under C:\ClusterStorage on the node.
+function pickFile(node, onPick) {
+  if (!node) { toast("先にノードを選択してください", true); return; }
+  const list = h("div", { class: "filelist" }, "読み込み中…");
+  const pathEl = h("div", { class: "filepath" });
+  const dlg = h("dialog", {}, h("form", { method: "dialog", class: "cfg" }, h("h3", {}, "ISO ファイルの選択"), pathEl, list,
+    h("div", { class: "row" }, h("button", { type: "submit" }, "閉じる"))));
+  dlg.addEventListener("close", () => dlg.remove());
+  const load = async (dir) => {
+    list.replaceChildren("読み込み中…");
+    try {
+      const l = await api("GET", `/api/hosts/${encodeURIComponent(node)}/files?path=${encodeURIComponent(dir || "")}`);
+      pathEl.textContent = l.path;
+      const rows = [];
+      if (l.parent) rows.push(h("div", { class: "fitem dir", onclick: () => load(l.parent) }, "↑ 上のフォルダー"));
+      for (const e of l.entries) {
+        const full = l.path + "\\" + e.name;
+        rows.push(e.dir ? h("div", { class: "fitem dir", onclick: () => load(full) }, "📁 " + e.name)
+          : h("div", { class: "fitem file", onclick: () => { onPick(full); dlg.close(); } }, "💿 " + e.name, h("span", { class: "fsize" }, ` ${(e.sizeMB / 1024).toFixed(1)} GB`)));
+      }
+      if (!l.entries.length) rows.push(h("div", { class: "empty" }, "フォルダーまたは ISO ファイルがありません"));
+      list.replaceChildren(...rows);
+    } catch (e) { list.replaceChildren(h("div", { class: "empty" }, "取得できませんでした: " + friendlyErr(e.message))); }
+  };
+  document.body.append(dlg);
+  dlg.showModal();
+  load("");
+}
+
+function formDialog(title, fields, onSubmit, okLabel) {
+  const form = h("form", { method: "dialog", class: "cfg" + (fields.some((f) => f.section) ? " two" : "") }, h("h3", {}, title));
+  const inputs = {};
+  for (const f of fields) {
+    let el;
+    if (f.type === "select") el = h("select", {}, (f.options || []).map((o) => typeof o === "string" ? h("option", { value: o }, o) : h("option", { value: o.value }, o.label)));
+    else if (f.type === "multiselect") el = h("select", { multiple: "multiple", size: "4" }, (f.options || []).map((o) => h("option", { value: o.value }, o.label)));
+    else if (f.type === "textarea") el = h("textarea", { rows: "3" });
+    else el = h("input", { type: f.type || "text", placeholder: f.placeholder || "" });
+    if (f.type === "checkbox") el.checked = !!f.value;
+    else if (f.value != null) el.value = f.value;
+    if (f.required) el.required = true;
+    if (f.readonly) el.disabled = true;
+    if (f.min != null) el.min = f.min;
+    if (f.max != null) el.max = f.max;
+    inputs[f.key] = el;
+    if (f.section) form.append(h("h4", { class: "fsec" }, f.section));
+    form.append(h("label", { class: (f.wide ? "wide " : "") + (f.type === "checkbox" ? "chk" : "") }, f.label + (f.required ? " *" : ""), el, f.browse ? h("button", { type: "button", class: "browse", onclick: () => pickFile(inputs.node && inputs.node.value, (p) => { el.value = p; }) }, "参照…") : null));
+  }
+  for (const f of fields) if (f.onchangeOf) inputs[f.onchangeOf].addEventListener("change", () => f.onParent(inputs[f.key], inputs[f.onchangeOf]));
+  for (const f of fields) if (f.onchangeOf) f.onParent(inputs[f.key], inputs[f.onchangeOf]);
+  const dlg = h("dialog", {}, form);
+  const ok = h("button", { type: "submit", value: "ok" }, okLabel || "作成");
+  form.append(h("div", { class: "row" }, h("button", { type: "button", onclick: () => dlg.close() }, "キャンセル"), ok));
+  form.addEventListener("submit", (e) => {
+    const v = {};
+    for (const f of fields) {
+      const el = inputs[f.key];
+      v[f.key] = f.type === "checkbox" ? el.checked : f.type === "multiselect" ? [...el.selectedOptions].map((o) => o.value) : f.type === "number" ? (el.value === "" ? null : Number(el.value)) : f.type === "textarea" ? el.value : el.value.trim();
+    }
+    try { onSubmit(v); } catch (err) { e.preventDefault(); toast(err.message, true); }
+  });
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  return inputs;
+}
+
+const need = (c, m) => { if (!c) throw new Error(m); };
+function newVM() {
+  const hasNets = () => (state.data["sdn/virtualnetworks"] || []).length || (state.data["sdn/logicalnetworks"] || []).length;
+  const nets = sdnOn ? netOptions(hasNets() ? "" : "SDN ネットワークを読み込み中…") : [{ value: "", label: "(なし)" }];
+  const switches = [{ value: "", label: "(ノードの最初のスイッチ)" }, ...[...new Set((state.data.vswitches || []).map((s) => s.name))].map((n) => ({ value: n, label: n }))];
+  const isInfra = (c) => /infrastructure/i.test(c.path || c.name || "");
+  const userCsvs = (state.data.csvs || []).filter((c) => !isInfra(c));
+  const csvOpts = userCsvs.length
+    ? userCsvs.map((c) => ({ value: c.path, label: `${c.path} (所有: ${c.owner}, 空き ${c.freeGB} GB)` }))
+    : [{ value: "", label: "(自動: Infrastructure 以外の最初の CSV)" }];
+  const defaultCsv = (node) => {
+    const i = state.nodeNames.indexOf(node);
+    const c = userCsvs.find((x) => new RegExp("UserStorage_" + (i + 1) + "$", "i").test(x.path)) || userCsvs.find((x) => x.owner === node) || userCsvs[0];
+    return c ? c.path : "";
+  };
+  const inputs = formDialog("仮想マシンの作成", [
+    { section: "🖥 基本", key: "name", label: "名前", required: true },
+    { key: "node", label: "ノード", type: "select", options: state.nodeNames },
+    { key: "cpuCount", label: "vCPU", type: "number", min: 1, max: 64, value: 2, required: true },
+    { key: "memoryMB", label: "メモリ (MB)", type: "number", min: 256, value: 4096, required: true },
+    { key: "diskGB", label: "ディスク (GB)", type: "number", min: 1, value: 60, required: true },
+    { section: "🌐 ネットワーク", key: "net", label: "ネットワーク (SDN / VLAN)", type: "select", options: nets, wide: true },
+    { key: "nvName", label: "新しい仮想ネットワーク名", placeholder: "vnet1" },
+    { key: "nvPrefix", label: "アドレス空間", placeholder: "192.168.0.0/16" },
+    { key: "nvSubnet", label: "最初のサブネット名", value: "subnet1" },
+    { key: "nvSubnetPrefix", label: "最初のサブネットのプレフィックス", placeholder: "192.168.1.0/24" },
+    { key: "nvLn", label: "HNV プロバイダーネットワーク", type: "select", options: lnIDs(true) },
+    { key: "ipAddress", label: "固定 IP (仮想ネットワークのみ・任意)" },
+    { key: "switch", label: "仮想スイッチ", type: "select", options: switches, wide: true },
+    { key: "vlanId", label: "VLAN ID (0 = タグなし)", type: "number", min: 0, max: 4094, value: 0 },
+    { section: "💾 ストレージ", key: "path", label: "保存先ストレージ (CSV、Infrastructure は除外)", wide: true, type: "select", options: csvOpts, onchangeOf: "node", onParent: (el, node) => { el.value = defaultCsv(node.value); } },
+    { key: "iso", label: "ISO ファイル (任意)", wide: true, placeholder: "C:\\ClusterStorage\\UserStorage_1\\iso\\os.iso", browse: true },
+    { section: "⚙ オプション", key: "start", label: "作成後に起動する", type: "checkbox", value: true, wide: true },
+  ], (v) => {
+    need(v.name && v.node, "名前とノードは必須です");
+    v.vlanId = v.vlanId || 0;
+    const [kind, a, b] = (v.net || "").split("|");
+    if (kind === "new") {
+      need(v.nvName && v.nvPrefix && v.nvSubnet && v.nvSubnetPrefix, "新しい仮想ネットワークの名前・アドレス空間・サブネットは必須です");
+      need(v.nvLn, "HNV プロバイダーネットワークを選択してください");
+      const vn = { id: v.nvName, addressSpace: { addressPrefixes: [v.nvPrefix] }, logicalNetwork: { resourceRef: "/logicalNetworks/" + v.nvLn },
+        subnets: [{ resourceId: v.nvSubnet, properties: { addressPrefix: v.nvSubnetPrefix } }] };
+      v.vnet = v.nvName; v.vsubnet = v.nvSubnet; v.vlanId = 0;
+      for (const k of ["net", "nvName", "nvPrefix", "nvSubnet", "nvSubnetPrefix", "nvLn"]) delete v[k];
+      op("POST", "/api/sdn/virtualnetworks", vn, "仮想ネットワーク作成: " + vn.id).then((ok) => { if (ok) createVM(v); });
+      return;
+    }
+    for (const k of ["nvName", "nvPrefix", "nvSubnet", "nvSubnetPrefix", "nvLn"]) delete v[k];
+    if (kind === "vnet") { v.vnet = a; v.vsubnet = b; v.vlanId = 0; } else v.ipAddress = "";
+    if (kind === "vlan") v.vlanId = Number(b) || 0;
+    delete v.net;
+    createVM(v);
+  });
+  if (!sdnOn) {
+    for (const k of ["net", "nvName", "nvPrefix", "nvSubnet", "nvSubnetPrefix", "nvLn", "ipAddress"]) inputs[k].parentElement.hidden = true;
+    return;
+  }
+  const sel = inputs.net;
+  const nvKeys = ["nvName", "nvPrefix", "nvSubnet", "nvSubnetPrefix", "nvLn"];
+  const toggleNew = () => nvKeys.forEach((k) => { inputs[k].parentElement.hidden = sel.value !== "new||"; });
+  sel.addEventListener("change", toggleNew);
+  toggleNew();
+  const refill = (note) => {
+    const cur = sel.value;
+    sel.replaceChildren(...netOptions(note).map((o) => h("option", { value: o.value }, o.label)));
+    sel.value = cur;
+    const ln = inputs.nvLn, curLn = ln.value;
+    ln.replaceChildren(...lnIDs(true).map((x) => h("option", { value: x }, x)));
+    if (curLn) ln.value = curLn;
+  };
+  let ncErr = "";
+  Promise.all(["virtualnetworks", "logicalnetworks"].map((k) => api("GET", "/api/sdn/" + k).then((d) => { state.data["sdn/" + k] = d; }, (e) => { ncErr = friendlyErr(e.message); })))
+    .then(() => refill(ncErr ? "SDN ネットワークを取得できませんでした: " + ncErr : hasNets() ? "" : "Network Controller にネットワークがありません"));
+}
+
+async function createVM(v) {
+  const label = "VM 作成: " + v.name;
+  const fail = (msg) => { const p = state.pending[v.name]; if (p) { p.failed = true; p.error = msg; } vmShow(); toast(label + " できませんでした: " + msg, true); };
+  state.pending[v.name] = { name: v.name, node: v.node, cpuCount: v.cpuCount, memoryMB: v.memoryMB };
+  vmShow();
+  try {
+    const { jobId } = await api("POST", "/api/vms", v);
+    toast(label + " 実行中…");
+    for (;;) {
+      const j = await api("GET", "/api/jobs/" + jobId);
+      if (j.status === "done") {
+        state.pending[v.name] && (state.pending[v.name].done = true);
+        // the placeholder row stays until the VM shows up in the list (see renderers.vms)
+        afterOp();
+        setTimeout(() => { delete state.pending[v.name]; vmShow(); }, 60000);
+        toast(label + " 完了");
+        return;
+      }
+      if (j.status === "failed") {
+        const m = /STORAGE_EXISTS:\s*(.+)$/m.exec(j.error || "");
+        if (m && !v.overwrite) {
+          const dir = m[1].trim();
+          if (confirm(`ストレージフォルダーが既に存在します:\n${dir}\n\n削除して VM を作り直しますか?`) &&
+              confirm(`最終確認\n\n"${dir}" とその中身がすべて完全に削除されます。\n元に戻せません。本当に削除しますか?`)) {
+            return createVM({ ...v, overwrite: true });
+          }
+          delete state.pending[v.name]; vmShow();
+          toast(label + ": キャンセルしました (フォルダーは残しています)", true);
+          return;
+        }
+        fail(friendlyErr(j.error));
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  } catch (e) { fail(friendlyErr(e.message)); }
+}
+
+function newVolume() {
+  formDialog("ボリュームの作成 (記憶域スペースダイレクト)", [
+    { key: "name", label: "ボリューム名", required: true, placeholder: "UserStorage_3" },
+    { key: "sizeGB", label: "サイズ (GB)", type: "number", min: 1, value: 100, required: true },
+    { key: "resiliency", label: "回復性", type: "select", options: [{ value: "Mirror", label: "ミラー" }, { value: "Parity", label: "パリティ" }, { value: "Simple", label: "シンプル (冗長性なし)" }] },
+    { key: "fileSystem", label: "ファイルシステム", type: "select", options: [{ value: "CSVFS_ReFS", label: "CSVFS_ReFS (推奨)" }, { value: "CSVFS_NTFS", label: "CSVFS_NTFS" }] },
+    { key: "provisioning", label: "プロビジョニング", type: "select", options: [{ value: "thin", label: "可変 (シン: 使った分だけ消費。プールの空きより大きくも可)" }, { value: "fixed", label: "固定 (作成時に全容量を確保)" }], value: "thin" },
+    { key: "owner", label: "所有ノード", type: "select", options: [{ value: "", label: "(自動)" }, ...state.nodeNames.map((n) => ({ value: n, label: n }))] },
+  ], (v) => {
+    need(v.name && v.sizeGB, "名前とサイズは必須です");
+    v.thin = v.provisioning === "thin"; delete v.provisioning;
+    op("POST", "/api/volumes", v, "ボリューム作成: " + v.name);
+  });
+}
+
+async function hostSettings(node) {
+  let s;
+  try { s = await api("GET", "/api/hosts/" + encodeURIComponent(node)); } catch (e) { toast("ホスト設定の取得に失敗: " + e.message, true); return; }
+  formDialog(`Hyper-V ホスト設定: ${node}`, [
+    { key: "vmPath", label: "仮想マシンの既定の保存場所", value: s.vmPath, required: true },
+    { key: "vhdPath", label: "仮想ハードディスクの既定の保存場所", value: s.vhdPath, required: true },
+    { key: "enhancedSession", label: "拡張セッションモードを許可", type: "checkbox", value: s.enhancedSession },
+    { key: "numaSpanning", label: "NUMA スパンを許可", type: "checkbox", value: s.numaSpanning },
+    { key: "liveMigrationEnabled", label: "ライブマイグレーションを有効にする", type: "checkbox", value: s.liveMigrationEnabled },
+    { key: "maxLiveMigrations", label: "同時ライブマイグレーション数", type: "number", min: 1, max: 32, value: s.maxLiveMigrations, required: true },
+    { key: "maxStorageMigrations", label: "同時ストレージ移行数", type: "number", min: 1, max: 32, value: s.maxStorageMigrations, required: true },
+    { key: "migrationAuth", label: "移行の認証方式", type: "select", options: ["Kerberos", "CredSSP"], value: s.migrationAuth },
+    { key: "migrationPerformance", label: "移行のパフォーマンスオプション", type: "select", options: ["TCPIP", "Compression", "SMB"], value: s.migrationPerformance },
+  ], (v) => { op("PUT", "/api/hosts/" + encodeURIComponent(node), { ...v, node }, "ホスト設定: " + node); }, "保存");
+}
+
+async function vmSettings(vm) {
+  let s;
+  try { s = await api("GET", `/api/vms/${encodeURIComponent(vm.id)}/settings`); } catch (e) { toast("VM 設定の取得に失敗: " + e.message, true); return; }
+  const off = s.state === "Off";
+  formDialog(`仮想マシンの設定: ${s.name} (${JA[s.state] || s.state})`, [
+    { key: "cpuCount", label: "vCPU 数" + (off ? "" : " (変更は停止中のみ)"), type: "number", min: 1, max: 240, value: s.cpuCount, required: true, readonly: !off },
+    { key: "startupMB", label: "起動メモリ (MB)" + (off || s.dynamicMemory ? "" : " (変更は停止中のみ)"), type: "number", min: 32, value: s.startupMB, required: true },
+    { key: "dynamicMemory", label: "動的メモリを使用", type: "checkbox", value: s.dynamicMemory },
+    { key: "minMB", label: "最小メモリ (MB・動的メモリ)", type: "number", min: 32, value: s.minMB },
+    { key: "maxMB", label: "最大メモリ (MB・動的メモリ)", type: "number", min: 32, value: s.maxMB },
+    { key: "autoStart", label: "ホスト起動時の動作", type: "select", options: [{ value: "Nothing", label: "何もしない" }, { value: "StartIfRunning", label: "以前実行中なら起動" }, { value: "Start", label: "常に起動" }], value: s.autoStart },
+    { key: "autoStop", label: "ホスト停止時の動作", type: "select", options: [{ value: "Save", label: "状態を保存" }, { value: "TurnOff", label: "電源オフ" }, { value: "ShutDown", label: "シャットダウン" }], value: s.autoStop },
+    { key: "notes", label: "メモ", type: "textarea", value: s.notes },
+  ], (v) => {
+    if (!off) v.cpuCount = s.cpuCount;
+    if (!v.dynamicMemory) { v.minMB = v.startupMB; v.maxMB = v.startupMB; }
+    op("PUT", `/api/vms/${encodeURIComponent(vm.id)}/settings`, v, "VM 設定: " + vm.name);
+  }, "保存");
+}
+
+async function newVSwitch() {
+  const adapterOpts = async (node) => {
+    try { return (await api("GET", `/api/hosts/${encodeURIComponent(node)}/adapters`)).map((a) => ({ value: a.name, label: `${a.name} (${a.description}${a.speedMbps ? ", " + a.speedMbps + " Mbps" : ""}, ${a.status}${a.inUse ? ", 使用中" : ""})` })); }
+    catch (e) { toast("アダプターの取得に失敗: " + e.message, true); return []; }
+  };
+  formDialog("仮想スイッチの作成", [
+    { key: "node", label: "ノード", type: "select", options: state.nodeNames },
+    { key: "allNodes", label: "全ノードに同じスイッチを作成 (アダプター名は選択ノードのものを使用)", type: "checkbox" },
+    { key: "name", label: "スイッチ名", required: true, placeholder: "ConvergedSwitch" },
+    { key: "type", label: "種類", type: "select", options: [{ value: "External", label: "外部 (物理 NIC に接続)" }, { value: "Internal", label: "内部" }, { value: "Private", label: "プライベート" }] },
+    { key: "adapters", label: "物理アダプター (外部のみ。複数選択すると SET チーム)", type: "multiselect", options: [], onchangeOf: "node",
+      onParent: (el, node) => { el.replaceChildren(); adapterOpts(node.value).then((o) => o.forEach((x) => el.append(h("option", { value: x.value }, x.label)))); } },
+    { key: "allowManagementOS", label: "管理 OS にこのネットワークアダプターの共有を許可", type: "checkbox", value: true },
+  ], (v) => {
+    need(v.name, "スイッチ名は必須です");
+    if (v.type === "External") need(v.adapters.length, "外部スイッチには物理アダプターを選択してください");
+    else v.adapters = [];
+    op("POST", "/api/vswitches", v, "仮想スイッチ作成: " + v.name);
+  });
+}
+
+function deleteVSwitch(s) {
+  if (!confirm(`${s.node} の仮想スイッチ "${s.name}" を削除しますか?\n接続中の VM がある場合は失敗します。`)) return;
+  if (!confirm(`本当に削除しますか?\nスイッチを削除するとネットワーク接続が切れる場合があります。(2 回目の確認)`)) return;
+  op("DELETE", `/api/vswitches/${encodeURIComponent(s.node)}/${encodeURIComponent(s.name)}`, null, `仮想スイッチ削除: ${s.name}`);
+}
+
+function apply(section, data) {
+  state.data[section] = data;
+  if (section.startsWith("sdn/")) renderSDN(section.slice(4), data);
+  else if (renderers[section]) renderers[section](data);
+}
+
+function setConn(ok, txt) {
+  const c = $("#conn");
+  c.textContent = txt;
+  c.className = "badge " + (ok ? "ok" : "bad");
+}
+
+// Cached data (from disk or before a reconnect) is shown at once and flagged until live data arrives.
+function setStale(on) {
+  const c = $("#stale");
+  c.hidden = !on;
+}
+
+// Live updates over SSE; falls back to ETag polling if the stream fails.
+let pollTimer = null, etag = null;
+function startSSE() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => { setConn(true, "ライブ"); stopPoll(); };
+  es.addEventListener("update", (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.section === "_meta") { setStale(ev.data.stale); return; }
+    apply(ev.section, ev.data);
+  });
+  es.onerror = () => { setConn(false, "ポーリング"); startPoll(); };
+}
+function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
+function startPoll() {
+  if (pollTimer) return;
+  const tick = async () => {
+    try {
+      const r = await fetch("/api/snapshot", { headers: etag ? { "If-None-Match": etag } : {} });
+      if (r.status === 304) return;
+      etag = r.headers.get("ETag");
+      const s = await r.json();
+      for (const [k, v] of Object.entries(s.data)) apply(k, v);
+    } catch (e) { setConn(false, "オフライン"); }
+  };
+  tick();
+  pollTimer = setInterval(tick, 3000);
+}
+
+function showTab(t) {
+  if (!window.hashForce && ((t === "sdn" && !sdnOn) || (t === "dns" && !dnsOn))) t = homeTabId();
+  const inCluster = CLUSTER_PAGES.includes(t) || (uiMode === "tree" && ["storage", "network", "sdn", "oplog", "roles", "dns"].includes(t));
+  document.body.dataset.page = inCluster ? "cluster" : t;
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === t));
+  document.querySelectorAll("#tabs2 button").forEach((b) => b.classList.toggle("active", b.dataset.tab === (inCluster ? "cluster" : t)));
+  document.querySelectorAll("#canvas > section").forEach((s) => (s.hidden = s.id !== "tab-" + t));
+  if (t === "oplog") loadOpLog();
+  curTab = t;
+}
+// 上のタブは全モード共通 (Vol2 のタブ)。「クラスター管理」だけ表示モードごとに中身が変わる。
+const CLUSTER_PAGES = ["cluster", "scluster", "home", "hosts", "maint", "csv", "vms"];
+for (const id of ["#tabs", "#tabs2"]) $(id).addEventListener("click", (e) => {
+  const t = e.target.dataset.tab;
+  if (t) showTab(t === "cluster" ? homeTabId() : t);
+});
+
+let curTab = "home";
+let uiMode = "hier";
+const homeTabId = () => ({ hier: "cluster", simple: "scluster", tree: "home" })[uiMode];
+function addDisk(vm) {
+  const userCsvs = (state.data.csvs || []).filter((c) => !/infrastructure/i.test(c.path || c.name || ""));
+  const where = [{ value: "", label: "(VM の既存ディスクと同じ場所)" }, ...userCsvs.map((c) => ({ value: c.path, label: `${c.path} (空き ${c.freeGB} GB)` }))];
+  const abs = /^([A-Za-z]:\\|\\\\)/;
+  formDialog(`ディスクの追加: ${vm.name}`, [
+    { key: "name", label: "ディスク名 (任意。空欄 = VM名_diskN)", placeholder: "data01" },
+    { key: "sizeGB", label: "サイズ (GB)", type: "number", min: 1, value: 100, required: true },
+    { key: "provisioning", label: "種類", type: "select", options: [{ value: "thin", label: "可変 (使った分だけ消費)" }, { value: "fixed", label: "固定 (作成時に全容量を確保)" }], value: "thin" },
+    { key: "volume", label: "配置場所 (ボリューム)", type: "select", options: where },
+    { key: "folder", label: "フォルダー (任意。ボリューム配下の相対パスまたは絶対パス)", placeholder: "例: " + vm.name + "\\Virtual Hard Disks" },
+  ], (v) => {
+    const folder = (v.folder || "").trim();
+    if (folder && !abs.test(folder) && !v.volume) throw new Error("相対フォルダーを指定する場合はボリュームも選択してください");
+    const path = abs.test(folder) ? folder : v.volume ? v.volume.replace(/\\+$/, "") + (folder ? "\\" + folder.replace(/^\\+/, "") : "") : "";
+    const body = { sizeGB: Number(v.sizeGB), thin: v.provisioning === "thin", name: (v.name || "").trim(), path };
+    vmop(vm, "Updating", null, "POST", `/api/vms/${encodeURIComponent(vm.id)}/disks`, body, `ディスク追加: ${vm.name} (${body.sizeGB} GB)`);
+  }, "追加");
+}
+// SDN の有効/無効。無効なら SDN タブ・メニューを隠し、SDN 関連の API は呼ばない。
+let sdnOn = false;
+function applySDN(on) {
+  sdnOn = !!on;
+  document.body.dataset.sdn = sdnOn ? "1" : "0";
+  if (!sdnOn && curTab === "sdn") showTab(homeTabId());
+}
+// DNS の有効/無効。無効なら DNS タブ・メニューを隠す。
+let dnsOn = false;
+let clusterName = "";
+function setClusterName(n) {
+  clusterName = (n || "").trim();
+  document.querySelectorAll(".js-cname").forEach((e) => { e.textContent = clusterName || "(ローカルのクラスター)"; });
+  const b = document.querySelector("#cbname"); if (b) b.textContent = "Hyper-V クラスター " + (clusterName || "(ローカル)");
+}
+function applyDNS(on) {
+  dnsOn = !!on;
+  document.body.dataset.dns = dnsOn ? "1" : "0";
+  if (!dnsOn && curTab === "dns") showTab(homeTabId());
+  if (typeof drawDNS === "function") drawDNS();
+}
+function initSettings() {
+  const f = $("#cfg");
+  const syncDNS = () => { $("#dns-row").hidden = !f.elements.dns.checked; };
+  f.elements.dns.addEventListener("change", syncDNS);
+  const syncNC = () => { $("#nc-row").hidden = !f.elements.sdn.checked; };
+  f.elements.sdn.addEventListener("change", syncNC);
+  api("GET", "/api/config").then((c) => {
+    for (const k of ["cluster", "remoteHost", "remoteUser", "ncUri"]) f.elements[k].value = c[k] || "";
+    setClusterName(c.cluster);
+    f.elements.sdn.checked = !!c.sdn;
+    f.elements.dns.checked = !!c.dns;
+    f.elements.dnsServer.value = c.dnsServer || "";
+    syncNC(); syncDNS();
+    applyDNS(c.dns);
+    applySDN(c.sdn);
+    f.elements.password.placeholder = c.hasPassword ? "(保存済み。変更しない場合は空欄)" : "";
+    if (c.configurable && !c.configured) {
+      showTab("settings");
+      $("#cfg-result").textContent = "最初に、管理するクラスターを指定してください。";
+    }
+    if (!c.configurable) { $("#cfg-result").textContent = "モックバックエンドでは設定は不要です。"; $("#cfg-save").disabled = true; }
+  }).catch(() => {});
+  $("#cfg-save").addEventListener("click", async () => {
+    const out = $("#cfg-result");
+    const body = Object.fromEntries(new FormData(f));
+    body.sdn = f.elements.sdn.checked;
+    body.dns = f.elements.dns.checked;
+    if (body.dns && !(body.dnsServer || "").trim()) { out.textContent = "DNS を取得する場合は DNS サーバーを入力してください。"; return; }
+    if (body.sdn && !(body.ncUri || "").trim()) { out.textContent = "SDN を管理する場合は Network Controller URI を入力してください。"; return; }
+    out.textContent = "保存中…";
+    try {
+      await api("PUT", "/api/config", body);
+      applySDN(body.sdn);
+      applyDNS(body.dns);
+      setClusterName(body.cluster);
+      f.elements.password.value = "";
+      out.textContent = "接続テスト中…";
+      const r = await api("POST", "/api/config/test");
+      const line = (n, x) => `${n}: ${x.ok ? "OK " + (x.state || "") + (x.nodes != null ? ` (${x.nodes} ノード)` : "") : "失敗 - " + x.error}`;
+      out.textContent = line("クラスター", r.cluster) + (r.nc ? "`n" + line("Network Controller", r.nc) : "") + (r.dns ? "`n" + (r.dns.ok ? `DNS: OK (ゾーン ${r.dns.zones} / レコード ${r.dns.records})` : "DNS: 失敗 - " + r.dns.error) : "");
+      if (r.cluster.ok) { refresh(); showTab(homeTabId()); toast("接続しました"); }
+    } catch (e) { out.textContent = "エラー: " + e.message; }
+  });
+}
+
+async function loadOpLog() {
+  try {
+    const d = await api("GET", "/api/oplog");
+    const dur = (ms) => (ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(1) + "s");
+    $("#oplog-list").replaceChildren(table(["日時", "操作者", "操作", "結果", "所要", "PowerShell"], d, (e) => {
+      const det = h("details", {}, h("summary", {}, `${(e.scripts || []).length} 件`),
+        ...(e.scripts || []).map((s) => h("div", {}, h("pre", { class: "logmsg" }, (s.args ? "# args: " + s.args + "\n" : "") + s.script))));
+      return h("tr", { class: e.result === "error" ? "logerr" : "" },
+        h("td", {}, new Date(e.time).toLocaleString("ja-JP")),
+        h("td", {}, `${e.operator} (${e.client})`), h("td", {}, e.op),
+        h("td", {}, e.result === "ok" ? "成功" : "失敗: " + (e.error || "")),
+        h("td", {}, dur(e.durationMs)), h("td", {}, det));
+    }));
+  } catch (e) { toast("操作ログ取得失敗: " + e.message, true); }
+}
+$("#oplog-reload").addEventListener("click", loadOpLog);
+
+initSettings();
+startSSE();
+
