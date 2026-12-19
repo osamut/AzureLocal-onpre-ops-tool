@@ -22,5 +22,6 @@ setUI(localStorage.getItem("hvcmUI") || "hier", true);
   if (q.get("ui")) setUI(q.get("ui"), false);
   // 設定の読み込み後でないと SDN / DNS タブが有効にならないため、少し待ってから切り替える
   if (q.get("tab")) { window.hashForce = true; showTab(q.get("tab")); setTimeout(() => (window.hashForce = false), 4000); }
+  if (q.get("vm") === "detail") document.querySelector("#s-vm-mode [data-mode=detail]").click();
   if (q.get("act") === "newvm") setTimeout(() => document.querySelector(".js-newvm").click(), 2500);
 })();
