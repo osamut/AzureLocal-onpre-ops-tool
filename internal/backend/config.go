@@ -5,8 +5,12 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 )
+
+// userPattern allows DOMAIN\user or user@domain with ASCII characters only.
+var userPattern = regexp.MustCompile(`^([A-Za-z0-9._-]{1,64}\\[A-Za-z0-9._-]{1,64}|[A-Za-z0-9._-]{1,64}@[A-Za-z0-9.-]{1,255}|[A-Za-z0-9._-]{1,64})$`)
 
 // ErrNotConfigured is returned while no cluster/Network Controller has been chosen in the UI yet.
 var ErrNotConfigured = errors.New("not configured: choose the cluster and Network Controller in the Settings tab")
@@ -84,7 +88,7 @@ func (c Config) Validate() error {
 	if c.RemoteHost != "" && !nodePattern.MatchString(c.RemoteHost) {
 		return badRequest("invalid remote host %q", c.RemoteHost)
 	}
-	if c.RemoteUser != "" && strings.ContainsAny(c.RemoteUser, "'\"`$;\r\n") {
+	if c.RemoteUser != "" && !userPattern.MatchString(c.RemoteUser) {
 		return badRequest("invalid remote user")
 	}
 	if c.DNS && c.DNSServer == "" {

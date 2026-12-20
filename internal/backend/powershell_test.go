@@ -109,7 +109,7 @@ func TestPSSDNPutPayload(t *testing.T) {
 }
 
 func TestRemoteExecutorRejectsBadInput(t *testing.T) {
-	for _, e := range []RemoteExecutor{{Host: "x'; calc"}, {Host: "OnpreDC", User: "a'b"}} {
+	for _, e := range []RemoteExecutor{{Host: "x'; calc"}, {Host: "OnpreDC", User: "a'b"}, {Host: "OnpreDC", User: "x\u2019+(calc)+\u2019"}} {
 		if _, err := e.Run(context.Background(), "1", nil); err == nil || strings.Contains(err.Error(), "powershell:") {
 			t.Errorf("%+v: want validation error, got %v", e, err)
 		}

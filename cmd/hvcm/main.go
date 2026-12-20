@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"flag"
 	"log"
 	"net"
@@ -30,7 +32,19 @@ func main() {
 	cachePath := flag.String("cache", "hvcm-cache.json", "persistent snapshot cache so lists appear instantly after a restart or reconnect; empty = disabled")
 	opDir := flag.String("oplog-dir", "", "operation log directory (daily JSON lines); default: logs\\ next to the exe; \"-\" = memory only")
 	allow := flag.String("allow-host", "", "extra Host header names accepted (comma separated), needed when -addr is not loopback")
+	tokenFlag := flag.String("token", os.Getenv("HVCM_TOKEN"), "access token; empty = generate a random one at startup")
+	noAuth := flag.Bool("no-auth", false, "disable token authentication (not recommended)")
 	flag.Parse()
+	token := *tokenFlag
+	if *noAuth {
+		token = ""
+	} else if token == "" {
+		rb := make([]byte, 24)
+		if _, err := rand.Read(rb); err != nil {
+			log.Fatal(err)
+		}
+		token = hex.EncodeToString(rb)
+	}
 	hosts := []string{"localhost", "127.0.0.1", "::1"}
 	if h, _, err := net.SplitHostPort(*addr); err == nil && h != "" {
 		hosts = append(hosts, strings.ToLower(h))
@@ -82,7 +96,7 @@ func main() {
 	defer stop()
 	go svc.Run(ctx, *poll)
 
-	srv := &http.Server{Addr: *addr, Handler: (&api.Server{Svc: svc, Static: web.Handler(), OpLog: backend.NewOpLog(*opDir), ConfigPath: *cfgPath, AllowedHosts: hosts}).Handler(),
+	srv := &http.Server{Addr: *addr, Handler: (&api.Server{Svc: svc, Static: web.Handler(), OpLog: backend.NewOpLog(*opDir), ConfigPath: *cfgPath, Token: token, AllowedHosts: hosts}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -91,6 +105,9 @@ func main() {
 		_ = srv.Shutdown(sc)
 	}()
 	log.Printf("hvcm listening on http://%s (backend=%s)", *addr, *mode)
+	if token != "" {
+		log.Printf("open this URL in your browser: http://%s/?token=%s", *addr, token)
+	}
 	if h, _, err := net.SplitHostPort(*addr); err != nil || (h != "127.0.0.1" && h != "localhost" && h != "::1") {
 		log.Printf("WARNING: listening on a non-loopback address; the API has no user authentication. Restrict access with a firewall or reverse proxy.")
 	}

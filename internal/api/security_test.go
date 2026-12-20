@@ -34,3 +34,39 @@ func TestGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenAuth(t *testing.T) {
+	s := &Server{AllowedHosts: []string{"localhost"}, Token: "secret"}
+	h := s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	do := func(path string, hdr map[string]string, cookie string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "http://localhost"+path, nil)
+		for k, v := range hdr {
+			r.Header.Set(k, v)
+		}
+		if cookie != "" {
+			r.AddCookie(&http.Cookie{Name: "hvcm_token", Value: cookie})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if c := do("/api/config", nil, "").Code; c != 401 {
+		t.Errorf("no token: %d", c)
+	}
+	if c := do("/api/config", nil, "wrong").Code; c != 401 {
+		t.Errorf("bad cookie: %d", c)
+	}
+	if c := do("/api/config", nil, "secret").Code; c != 200 {
+		t.Errorf("cookie: %d", c)
+	}
+	if c := do("/api/config", map[string]string{"Authorization": "Bearer secret"}, "").Code; c != 200 {
+		t.Errorf("bearer: %d", c)
+	}
+	if c := do("/api/config?token=secret", nil, "").Code; c != 401 {
+		t.Errorf("token query on API must not authenticate: %d", c)
+	}
+	w := do("/?token=secret", nil, "")
+	if w.Code != 303 || len(w.Result().Cookies()) != 1 {
+		t.Errorf("login: %d %v", w.Code, w.Result().Cookies())
+	}
+}

@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"crypto/sha1"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ type Server struct {
 	// AllowedHosts lists the Host header values (without port) the server answers to; nil = no check (tests).
 	AllowedHosts []string
 	ConfigPath   string // where PUT /api/config persists the connection settings; empty = not saved
+	Token        string // required access token (cookie or Bearer); empty = no authentication
 
 	notesMu sync.Mutex
 	notes   []Note
@@ -149,8 +151,36 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				return
 			}
 		}
+		if s.Token != "" && !s.authorize(w, r) {
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// authorize requires the per-process token (cookie or Bearer). Opening /?token=... sets the cookie,
+// so other local processes that cannot see the startup URL cannot call the API.
+func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
+	ok := func(t string) bool { return subtle.ConstantTimeCompare([]byte(t), []byte(s.Token)) == 1 }
+	if t := r.URL.Query().Get("token"); t != "" && r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") {
+		if ok(t) {
+			http.SetCookie(w, &http.Cookie{Name: "hvcm_token", Value: t, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+			return false
+		}
+	}
+	if c, err := r.Cookie("hvcm_token"); err == nil && ok(c.Value) {
+		return true
+	}
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") && ok(strings.TrimPrefix(h, "Bearer ")) {
+		return true
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized: open the URL printed at startup (with ?token=...)"})
+	} else {
+		http.Error(w, "unauthorized: open the URL printed at startup (with ?token=...)", http.StatusUnauthorized)
+	}
+	return false
 }
 
 func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {

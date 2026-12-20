@@ -40,7 +40,7 @@ Go 1.22 以上が必要です。
 ```powershell
 go test ./...
 go build -o hvcm.exe .\cmd\hvcm
-.\hvcm.exe                  # http://127.0.0.1:8080 を開く
+.\hvcm.exe                  # 起動時にログへ表示される http://127.0.0.1:8080/?token=... を開く
 .\hvcm.exe -backend mock    # Hyper-V なしで画面を確認
 ```
 
@@ -51,7 +51,8 @@ go build -o hvcm.exe .\cmd\hvcm
 
 | フラグ | 説明 |
 |---|---|
-| `-addr` | 待ち受けアドレス (既定 `127.0.0.1:8080`。API に認証はないためローカルでの利用を推奨) |
+| `-addr` | 待ち受けアドレス (既定 `127.0.0.1:8080`。ローカルでの利用を推奨) |
+| `-token` / `-no-auth` | アクセストークン (環境変数 `HVCM_TOKEN`、未指定なら起動ごとにランダム生成してログに表示)。`-no-auth` で認証を無効化 (非推奨) |
 | `-backend` | `powershell` (既定) または `mock` |
 | `-cluster` | クラスター名 (環境変数 `HVCM_CLUSTER`) |
 | `-remote-host` / `-remote-user` | 踏み台ホストで実行 (`HVCM_REMOTE_HOST` / `HVCM_REMOTE_USER` / `HVCM_REMOTE_PASSWORD`) |

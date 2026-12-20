@@ -64,16 +64,16 @@ func (e RemoteExecutor) Run(ctx context.Context, script string, args any) ([]byt
 	}
 	cred := ""
 	if e.User != "" {
-		if strings.ContainsAny(e.User, "'\"`$;\r\n") {
+		if !userPattern.MatchString(e.User) {
 			return nil, fmt.Errorf("invalid remote user")
 		}
-		cred = fmt.Sprintf(" -Credential (New-Object pscredential('%s',(ConvertTo-SecureString $env:%s -AsPlainText -Force)))", e.User, e.passwordVar())
+		cred = fmt.Sprintf(" -Credential (New-Object pscredential($env:HVCM_REMOTE_USER,(ConvertTo-SecureString $env:%s -AsPlainText -Force)))", e.passwordVar())
 	}
 	// The jump host reaches the cluster nodes with a second hop, which Kerberos does not delegate;
 	// hand the explicit credential to the nested Invoke-Command calls instead.
 	argList, pre := " -ArgumentList $env:HVCM_ARGS", ""
 	if e.User != "" {
-		argList = fmt.Sprintf(" -ArgumentList $env:HVCM_ARGS,'%s',$env:%s", e.User, e.passwordVar())
+		argList = fmt.Sprintf(" -ArgumentList $env:HVCM_ARGS,$env:HVCM_REMOTE_USER,$env:%s", e.passwordVar())
 		pre = "$PSDefaultParameterValues['Invoke-Command:Credential']=(New-Object pscredential($u,(ConvertTo-SecureString $pw -AsPlainText -Force)));"
 	}
 	params := "param($j)"
@@ -83,6 +83,9 @@ func (e RemoteExecutor) Run(ctx context.Context, script string, args any) ([]byt
 	wrapped := "Invoke-Command -ComputerName '" + e.Host + "'" + cred + argList +
 		" -ScriptBlock{" + params + ";$ErrorActionPreference='Stop';" + pre + "$a=$j|ConvertFrom-Json;" + script + "}"
 	local := e.Local
+	if e.User != "" {
+		local.Env = append(append([]string{}, local.Env...), "HVCM_REMOTE_USER="+e.User)
+	}
 	if e.Password != "" {
 		local.Env = append(append([]string{}, local.Env...), e.passwordVar()+"="+e.Password)
 	}
