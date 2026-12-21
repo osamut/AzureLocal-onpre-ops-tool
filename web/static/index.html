@@ -51,10 +51,9 @@
     <!-- シンプル (リスト) -->
     <section id="tab-scluster" class="pg s1" hidden>
       <div class="s1clu">🖧 クラスター: <b class="js-cname"></b></div>
-      <div class="s1nav" role="tablist"><a data-go="s1-nodes" class="c-node"><i>🖥️</i><span>ノード</span><b id="sn-nodes">…</b><small>物理サーバー</small></a><a data-go="s1-vms" class="c-vm"><i>🧊</i><span>仮想マシン</span><b id="sn-vms">…</b><small>ゲスト</small></a><a data-go="s1-res" class="c-res"><i>🧩</i><span>クラスターリソース</span><b id="sn-res">…</b><small>VM 以外の役割</small></a></div>
-      <h2 id="s1-nodes" class="s1h c-node"><i>🖥️</i>ノード <small class="legend">クラスターを構成する物理サーバー</small></h2><div id="s-nodes"><div class="empty loading">読み込み中…</div></div>
-      <h2 id="s1-vms" class="s1h c-vm"><i>🧊</i>仮想マシン <button class="primary js-newvm">+ 仮想マシンの作成</button> <button class="js-refresh">↻ 更新</button> <span class="seg" id="s-vm-mode"><button data-mode="simple">簡易</button><button data-mode="detail">詳細</button></span> <small id="s-vm-hint"></small> <select class="vm-group" title="グループ化"><option value="none">グループなし</option><option value="net">ネットワーク別</option></select></h2><div id="s-vms"><div class="empty loading">読み込み中…</div></div>
-      <h2 id="s1-res" class="s1h c-res"><i>🧩</i>クラスターリソース <small class="legend">VM 以外の役割 (ファイルサーバー・クラスターコア・サービスなど)</small></h2><div class="js-roles"></div>
+      <h2 id="s1-nodes" class="s1h c-node"><i>🖥️</i>ノード <small class="legend">クラスターを構成する物理サーバー</small><b class="s1cnt" id="sn-nodes">…</b></h2><div id="s-nodes"><div class="empty loading">読み込み中…</div></div>
+      <h2 id="s1-vms" class="s1h c-vm"><i>🧊</i>仮想マシン <button class="primary js-newvm">+ 仮想マシンの作成</button> <button class="js-refresh">↻ 更新</button> <span class="seg" id="s-vm-mode"><button data-mode="simple">簡易</button><button data-mode="detail">詳細</button></span> <small id="s-vm-hint"></small> <select class="vm-group" title="グループ化"><option value="none">グループなし</option><option value="net">ネットワーク別</option></select><b class="s1cnt" id="sn-vms">…</b></h2><div id="s-vms"><div class="empty loading">読み込み中…</div></div>
+      <h2 id="s1-res" class="s1h c-res"><i>🧩</i>クラスターリソース <small class="legend">VM 以外の役割 (ファイルサーバー・クラスターコア・サービスなど)</small><b class="s1cnt" id="sn-res">…</b></h2><div class="js-roles"></div>
     </section>
     <section id="tab-sstorage" class="pg s1" hidden>
       <h2>クラスター共有ボリューム (CSV) <button class="primary js-newvol">+ ボリュームの作成</button> <button class="js-refresh">↻ 更新</button></h2><div id="s-csvs"><div class="empty loading">読み込み中…</div></div>
