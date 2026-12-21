@@ -450,7 +450,7 @@ function showTab(t) {
 // 上のタブは全モード共通 (Vol2 のタブ)。「クラスター管理」だけ表示モードごとに中身が変わる。
 const CLUSTER_PAGES = ["cluster", "scluster", "home", "hosts", "maint", "csv", "vms"];
 for (const id of ["#tabs", "#tabs2"]) $(id).addEventListener("click", (e) => {
-  const t = e.target.dataset.tab;
+  const t = e.target.closest("button")?.dataset.tab;
   if (t) showTab(t === "cluster" ? homeTabId() : t);
 });
 

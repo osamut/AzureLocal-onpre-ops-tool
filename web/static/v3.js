@@ -125,6 +125,7 @@ const ldBox = (txt) => `<div class="ldbox"><i class="spin"></i>${txt}</div>`;
 // クラスターの役割 (VM 以外): ビジュアル / シンプル / ツリーの各画面にある .js-roles へ同じ表を描く
 function drawRoles() {
   const rs = state.data.roles;
+  const sr = document.getElementById("sn-res"); if (sr) sr.textContent = rs ? rs.length : "…";
   document.querySelectorAll(".js-roles").forEach((el) => {
     if (!rs) { el.innerHTML = ldBox("クラスターの役割を読み込み中…"); return; }
     el.replaceChildren(dense(["役割 (グループ)", "種類", "状態", "所有ノード", "リソース"], rs, (r) =>

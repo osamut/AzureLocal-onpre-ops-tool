@@ -1,11 +1,17 @@
 main{flex:1;display:flex;min-height:0}
-#tabs{width:220px;flex:none;background:#f6f8fa;border-right:1px solid var(--line);overflow:auto;padding:8px 0;display:flex;flex-direction:column}
-#tabs button{display:block;width:100%;text-align:left;border:0;border-left:3px solid transparent;border-bottom:0;background:none;padding:8px 14px 8px 28px;font:inherit;color:#33414f;cursor:pointer}
-#tabs button.top{padding-left:14px;font-weight:600;color:#1d2a38}
-#tabs button:hover{background:#e8edf3}
-#tabs button.active{background:#dfe9f6;border-left-color:#2b6cb0;color:#10253f;font-weight:600;border-bottom:0}
-#tabs .grp{margin:2px 0}
-#tabs .gh{padding:8px 14px 4px;font-weight:600;color:#1d2a38}
+#tabs{width:236px;flex:none;background:linear-gradient(180deg,#14283f,#0e1c2e);border-right:1px solid #0a1624;overflow:auto;padding:0 0 12px;display:flex;flex-direction:column;color:#c8d6e5}
+#tabs .nbrand{display:flex;align-items:center;gap:10px;padding:14px 16px;margin-bottom:6px;border-bottom:1px solid rgba(255,255,255,.08)}
+#tabs .nlogo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#2b8cff,#6a5cff);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 2px 8px rgba(43,140,255,.45)}
+#tabs .nbrand b{display:block;color:#fff;font-size:14px;letter-spacing:.2px}
+#tabs .nbrand small{display:block;color:#8fa6bf;font-size:11.5px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tabs button{display:flex;align-items:center;gap:10px;width:calc(100% - 16px);margin:1px 8px;text-align:left;border:0;border-radius:8px;background:none;padding:8px 12px;font:inherit;color:#c8d6e5;cursor:pointer;position:relative;transition:background .12s,color .12s}
+#tabs button .ni{width:22px;text-align:center;font-size:15px;flex:none;filter:saturate(.9)}
+#tabs button.top{font-weight:600;color:#fff}
+#tabs button:hover{background:rgba(255,255,255,.08);color:#fff}
+#tabs button.active{background:linear-gradient(90deg,#2b7de9,#3d6fe0);color:#fff;font-weight:600;box-shadow:0 2px 8px rgba(43,125,233,.4)}
+#tabs button.active::before{content:"";position:absolute;left:-8px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:#7fb5ff}
+#tabs .grp{margin:10px 0 2px}
+#tabs .gh{padding:4px 20px;font-size:10.5px;font-weight:700;letter-spacing:.9px;color:#6f89a6;text-transform:uppercase}
 .v3head{display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap}
 .v3head h2{margin:0;font-size:17px}
 .v3head .legend{flex:1;min-width:240px}

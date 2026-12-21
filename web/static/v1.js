@@ -216,9 +216,18 @@ const drawSimple = (() => {
   document.querySelectorAll("#s-vm-mode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === vmMode));
   document.querySelectorAll(".js-refresh").forEach((b) => b.addEventListener("click", refresh));
 
+  document.querySelectorAll(".s1nav a").forEach((a) => a.addEventListener("click", () => document.getElementById(a.dataset.go).scrollIntoView({ behavior: "smooth", block: "start" })));
+  function counts() {
+    const d = state.data, set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v == null ? "…" : v; };
+    set("sn-nodes", d.nodes && `${d.nodes.filter((n) => n.state === "Up").length}/${d.nodes.length}`);
+    set("sn-vms", d.vms && `${d.vms.filter((v) => v.state === "Running").length}/${d.vms.length}`);
+    set("sn-res", d.roles && d.roles.length);
+  }
+
   return (t) => {
     if (!SIMPLE_TABS.has(t)) return false;
     const d = state.data;
+    if (t === "scluster") counts();
     if (t === "scluster") {
       if (d.nodes) drawNodes(d.nodes);
       if (vmMode === "detail") { drawPerf(); if (!perfLoaded && !perfBusy) loadPerf(); } else if (d.vms) drawVMs(d.vms);
