@@ -35,9 +35,9 @@ func (m *Mock) NodeAction(_ context.Context, node, action string) error {
 	for i := range m.nodes {
 		if m.nodes[i].Name == node {
 			if action == "pause" {
-				m.nodes[i].State = "Paused"
+				m.nodes[i].State, m.nodes[i].DrainStatus = "Paused", "Completed"
 			} else {
-				m.nodes[i].State = "Up"
+				m.nodes[i].State, m.nodes[i].DrainStatus = "Up", "NotInitiated"
 			}
 			return nil
 		}

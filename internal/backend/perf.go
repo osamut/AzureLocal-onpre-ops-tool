@@ -21,9 +21,9 @@ type VMNic struct {
 	MAC    string `json:"mac"`
 	IPs    string `json:"ips"`
 
-	SDNBy string `json:"sdnBy,omitempty"` // evidence for SDN: port profile and/or IP in an NC subnet
+	SDNBy     string `json:"sdnBy,omitempty"` // evidence for SDN: port profile and/or IP in an NC subnet
 	ProfileID string `json:"profileId,omitempty"`
-	SDN   bool   `json:"sdn"`             // port profile from Network Controller is applied (traffic controlled via NC/VFP)
+	SDN       bool   `json:"sdn"` // port profile from Network Controller is applied (traffic controlled via NC/VFP)
 
 	// Filled from Network Controller data by EnrichNetworks.
 	Network string `json:"network,omitempty"` // virtual / logical network name
@@ -115,4 +115,3 @@ func mockNic(i int) VMNic {
 	}
 	return VMNic{Name: "Network Adapter", Switch: "ConvergedSwitch", VLAN: 200, MAC: mac, IPs: fmt.Sprintf("10.20.0.%d", 10+i)}
 }
-

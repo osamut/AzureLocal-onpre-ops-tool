@@ -10,6 +10,8 @@ import (
 type Node struct {
 	Name       string  `json:"name"`
 	State      string  `json:"state"`
+	// DrainStatus is the cluster drain state: NotInitiated, InProgress, Completed or Failed.
+	DrainStatus string `json:"drainStatus,omitempty"`
 	CPUPercent float64 `json:"cpuPercent"`
 	MemTotalGB float64 `json:"memTotalGB"`
 	MemUsedGB  float64 `json:"memUsedGB"`

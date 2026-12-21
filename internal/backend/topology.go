@@ -45,8 +45,8 @@ type NetTopology struct {
 type PhysDisk struct {
 	Node   string  `json:"node"`
 	Name   string  `json:"name"`
-	ID     string  `json:"id"`  // unique id used to address the disk (UniqueId)
-	LED    bool    `json:"led"` // locate indicator is on
+	ID     string  `json:"id"`    // unique id used to address the disk (UniqueId)
+	LED    bool    `json:"led"`   // locate indicator is on
 	Media  string  `json:"media"` // NVMe | SSD | HDD
 	Usage  string  `json:"usage"` // Cache | Capacity
 	SizeGB float64 `json:"sizeGB"`

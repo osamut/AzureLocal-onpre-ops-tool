@@ -14,8 +14,8 @@ func TestMockNodeActionAndMoveCSV(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodes, _ = m.Nodes(ctx)
-	if nodes[0].State != "Paused" {
-		t.Fatalf("state = %s", nodes[0].State)
+	if nodes[0].State != "Paused" || nodes[0].DrainStatus != "Completed" {
+		t.Fatalf("state = %s drain = %s", nodes[0].State, nodes[0].DrainStatus)
 	}
 	if err := m.NodeAction(ctx, n, "resume"); err != nil {
 		t.Fatal(err)

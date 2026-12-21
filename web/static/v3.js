@@ -1,4 +1,4 @@
-﻿"use strict";
+"use strict";
 // v3 UI: tree menu + list pages (home / hosts / maintenance / CSV / VMs). Network and storage pages are the v2 ones.
 const ico = (c) => { const s = h("span", {}); s.innerHTML = vmIcon(c); return s; };
 const hico = () => { const s = h("span", { style: "margin-right:6px;vertical-align:middle" }); s.innerHTML = icoSrv.replace('width="26" height="22"', 'width="19" height="16"'); return s; };
@@ -41,28 +41,35 @@ function drawHome() {
     alerts.length ? h("div", { class: "v3alerts" }, alerts.map(([i, m, go]) => h("a", { onclick: () => showTab(go) }, `${i} ${m}`)))
       : h("div", { class: "empty" }, loading("topology") ? "ネットワーク/ストレージの状態を取得中…" : "✔ 問題は見つかっていません"),
     h("h3", {}, "ノード"),
-    dense(["ノード", "状態", "CPU", "メモリ", "VM (実行/全体)"], nodes, (n) => h("tr", {}, cell(hico(), n.name), cell(st(n.state)), cell(pctBar(n.cpuPercent)),
+    dense(["ノード", "状態", "CPU", "メモリ", "VM (実行/全体)"], nodes, (n) => h("tr", {}, cell(hico(), n.name), cell(st(nodeState(n))), cell(pctBar(n.cpuPercent)),
       cell(`${n.memUsedGB} / ${n.memTotalGB} GB`), cell(`${vmsOn(n.name).filter((v) => v.state === "Running").length} / ${vmsOn(n.name).length}`)), msg("nodes", "取得中…", "ノードがありません")));
 }
 
 function drawHosts() {
   const nodes = D().nodes || [];
-  $("#hosts-body").replaceChildren(dense(["ホスト", "状態", "CPU", "メモリ", "VM", "物理 NIC", "操作"], nodes, (n) => h("tr", {}, cell(hico(), n.name), cell(st(n.state)), cell(pctBar(n.cpuPercent)),
+  $("#hosts-body").replaceChildren(dense(["ホスト", "状態", "CPU", "メモリ", "VM", "物理 NIC", "操作"], nodes, (n) => h("tr", {}, cell(hico(), n.name), cell(st(nodeState(n))), cell(pctBar(n.cpuPercent)),
     cell(`${n.memUsedGB} / ${n.memTotalGB} GB`), cell(vmsOn(n.name).length), cell(nicsOf(n.name).length || "-"),
     h("td", { class: "act" }, mkBtn("ホスト設定…", () => hostSettings(n.name)))), msg("nodes", "取得中…", "ホストがありません")));
 }
 
-function nodeAction(n, action) {
+const nodeBusy = {};
+async function nodeAction(n, action) {
   const pause = action === "pause", label = `${pause ? "一時停止 (ドレイン)" : "再開"}: ${n.name}`;
   if (pause && !confirm(`${n.name} を一時停止し、実行中の VM を他のノードへ退避します。よろしいですか?`)) return;
-  op("POST", `/api/nodes/${encodeURIComponent(n.name)}/action`, { action }, label);
+  nodeBusy[n.name] = pause ? "Draining" : "Resuming";
+  drawMaint();
+  const poll = setInterval(() => api("POST", "/api/refresh").catch(() => {}), 3000);
+  try { await op("POST", `/api/nodes/${encodeURIComponent(n.name)}/action`, { action }, label); }
+  finally { clearInterval(poll); delete nodeBusy[n.name]; drawMaint(); }
 }
 function drawMaint() {
   const nodes = D().nodes || [];
-  $("#maint-body").replaceChildren(dense(["ノード", "状態", "VM (実行/全体)", "操作"], nodes, (n) => h("tr", {}, cell(hico(), n.name), cell(st(n.state)),
-    cell(`${vmsOn(n.name).filter((v) => v.state === "Running").length} / ${vmsOn(n.name).length}`),
-    h("td", { class: "act" }, n.state === "Paused" ? mkBtn("再開 (フェイルバック)", () => nodeAction(n, "resume")) : mkBtn("一時停止 (ドレイン)", () => nodeAction(n, "pause"), n.state === "Up" ? "" : "off"),
-      n.state === "Paused" ? "" : "")), msg("nodes", "取得中…", "ノードがありません")));
+  $("#maint-body").replaceChildren(dense(["ノード", "状態", "VM (実行/全体)", "操作"], nodes, (n) => {
+    const s = nodeBusy[n.name] || nodeState(n), busy = !!nodeBusy[n.name] || s === "Draining";
+    return h("tr", {}, cell(hico(), n.name), cell(st(s)),
+      cell(`${vmsOn(n.name).filter((v) => v.state === "Running").length} / ${vmsOn(n.name).length}`),
+      h("td", { class: "act" }, n.state === "Paused" ? mkBtn("再開 (フェイルバック)", () => nodeAction(n, "resume"), busy ? "off" : "") : mkBtn("一時停止 (ドレイン)", () => nodeAction(n, "pause"), n.state === "Up" && !busy ? "" : "off")));
+  }, msg("nodes", "取得中…", "ノードがありません")));
 }
 
 function moveCSV(c) {

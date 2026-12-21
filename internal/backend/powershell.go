@@ -101,12 +101,12 @@ func (e RemoteExecutor) passwordVar() string {
 
 // PowerShell implements Backend using Failover Cluster / Hyper-V / NetworkController cmdlets.
 type PowerShell struct {
-	Exec    Executor
-	NCURI   string // e.g. https://nc.contoso.local
-	SDN     bool   // SDN (Network Controller) features enabled
+	Exec      Executor
+	NCURI     string // e.g. https://nc.contoso.local
+	SDN       bool   // SDN (Network Controller) features enabled
 	DNS       bool   // read DNS information
 	DNSServer string // DNS server queried when DNS is on
-	Cluster string // optional failover cluster name; empty = local cluster
+	Cluster   string // optional failover cluster name; empty = local cluster
 
 	mu                                     sync.RWMutex
 	remoteHost, remoteUser, remotePassword string
@@ -215,7 +215,7 @@ $m=@{};if($nodes.Count){Invoke-Command -ComputerName $nodes -ScriptBlock{
 $os=Get-CimInstance Win32_OperatingSystem;
 [pscustomobject]@{n=$env:COMPUTERNAME;cpu=[double](Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;t=$os.TotalVisibleMemorySize/1MB;f=$os.FreePhysicalMemory/1MB}
 } | ForEach-Object {$m[$_.n]=$_}}
-$cn | ForEach-Object {$x=$m[$_.Name];[pscustomobject]@{name=$_.Name;state="$($_.State)";cpuPercent=[double]$x.cpu;memTotalGB=[math]::Round([double]$x.t,1);memUsedGB=[math]::Round([double]($x.t-$x.f),1)}}` + jsonTail
+$cn | ForEach-Object {$x=$m[$_.Name];[pscustomobject]@{name=$_.Name;state="$($_.State)";drainStatus="$($_.DrainStatus)";cpuPercent=[double]$x.cpu;memTotalGB=[math]::Round([double]$x.t,1);memUsedGB=[math]::Round([double]($x.t-$x.f),1)}}` + jsonTail
 
 const psVMs = psClusterVMs + `
 $out=@();if($nodes.Count -and $cvm.Count){$out+=@(Invoke-Command -ComputerName $nodes -ScriptBlock{

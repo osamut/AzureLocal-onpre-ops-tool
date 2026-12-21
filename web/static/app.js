@@ -13,12 +13,13 @@ function h(tag, attrs, ...kids) {
   for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : String(c));
   return e;
 }
-const JA = { Running: "実行中", Off: "停止", Paused: "一時停止", Saved: "保存済み", Starting: "起動中…", Stopping: "停止中…", Restarting: "再起動中…",
+const JA = { Draining: "ドレイン中…", DrainFailed: "ドレイン失敗", Resuming: "再開中…", Running: "実行中", Off: "停止", Paused: "一時停止", Saved: "保存済み", Starting: "起動中…", Stopping: "停止中…", Restarting: "再起動中…",
 
   Pausing: "一時停止中…", Migrating: "移行中…", Deleting: "削除中…", Up: "稼働", Down: "停止", Online: "オンライン", Offline: "オフライン",
 
   Unreachable: "到達不可", Healthy: "正常", Degraded: "低下", enabled: "有効", disabled: "無効" };
 
+const nodeState = (n) => (n.state === "Paused" && n.drainStatus === "InProgress") ? "Draining" : (n.state === "Paused" && n.drainStatus === "Failed") ? "DrainFailed" : n.state;
 const st = (s) => h("span", { class: "st " + s }, JA[s] || s);
 const bar = (pct) => h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, Math.max(0, pct))}%` }));
 

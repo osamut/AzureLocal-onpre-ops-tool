@@ -292,7 +292,14 @@ func (p *PowerShell) LocateDisk(ctx context.Context, id string, on bool) error {
 }
 
 const psNodeAction = `$cp=@{};if($a.cluster){$cp.Cluster=$a.cluster}
-if($a.action -eq 'pause'){Suspend-ClusterNode -Name $a.node -Drain -Wait @cp | Out-Null}else{Resume-ClusterNode -Name $a.node -Failback Immediate @cp | Out-Null}
+if($a.action -eq 'pause'){
+# -Wait can return before the drain really finishes, so start the drain and poll DrainStatus until it settles.
+Suspend-ClusterNode -Name $a.node -Drain @cp | Out-Null
+$end=(Get-Date).AddMinutes(9);$ds=''
+do{Start-Sleep -Seconds 3;$n=Get-ClusterNode -Name $a.node @cp;$ds="$($n.DrainStatus)"}while($ds -ne 'Completed' -and $ds -ne 'Failed' -and (Get-Date) -lt $end)
+if($ds -eq 'Failed'){throw "ドレインに失敗しました (DrainStatus=Failed): $($a.node)"}
+if($ds -ne 'Completed'){throw "ドレインが時間内に完了しませんでした (DrainStatus=$ds): $($a.node)"}
+}else{Resume-ClusterNode -Name $a.node -Failback Immediate @cp | Out-Null}
 return '{}'`
 
 const psMoveCSV = `$cp=@{};if($a.cluster){$cp.Cluster=$a.cluster}

@@ -100,7 +100,9 @@ func (m *Mock) ClusterRoles(context.Context) ([]ClusterRole, error) {
 }
 
 func (m *Mock) DNSInfo(context.Context) (DNSInfo, error) {
-	rec := func(n, t, d string) DNSRecord { return DNSRecord{Zone: "contoso.local", Name: n, Type: t, Data: d, TTL: 3600} }
+	rec := func(n, t, d string) DNSRecord {
+		return DNSRecord{Zone: "contoso.local", Name: n, Type: t, Data: d, TTL: 3600}
+	}
 	return DNSInfo{Server: "DC01", Domain: "contoso.local",
 		Zones: []DNSZone{{Name: "contoso.local", Type: "Primary", Dynamic: "Secure"}, {Name: "_msdcs.contoso.local", Type: "Primary", Dynamic: "Secure"}, {Name: "0.10.in-addr.arpa", Type: "Primary", Dynamic: "Secure", Reverse: true}},
 		Records: []DNSRecord{rec("HV-NODE1", "A", "10.0.0.11"), rec("HV-NODE2", "A", "10.0.0.12"), rec("HV-NODE3", "A", "10.0.0.13"),

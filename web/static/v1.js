@@ -51,7 +51,7 @@ const drawSimple = (() => {
 
   function drawNodes(d) {
     $("#s-nodes").replaceChildren(table(["名前", "状態", "CPU", "メモリ", "操作"], d, (n) =>
-      h("tr", {}, h("td", {}, named(hostIco, n.name)), h("td", {}, st(n.state)),
+      h("tr", {}, h("td", {}, named(hostIco, n.name)), h("td", {}, st(nodeState(n))),
         h("td", {}, bar(n.cpuPercent), `${n.cpuPercent.toFixed(0)}%`),
         h("td", {}, bar(n.memTotalGB ? (n.memUsedGB / n.memTotalGB) * 100 : 0), `${n.memUsedGB} / ${n.memTotalGB} GB`),
         h("td", { class: "act" }, n.state === "Up" ? h("button", { onclick: () => hostSettings(n.name) }, "ホスト設定") : null))));
