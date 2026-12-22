@@ -10,9 +10,10 @@ import (
 
 type configView struct {
 	backend.Config
-	Configurable bool `json:"configurable"`
-	HasPassword  bool `json:"hasPassword"`
-	Ready        bool `json:"configured"`
+	Configurable  bool `json:"configurable"`
+	HasPassword   bool `json:"hasPassword"`
+	HasNCPassword bool `json:"hasNcPassword"`
+	Ready         bool `json:"configured"`
 }
 
 func (s *Server) view() configView {
@@ -21,7 +22,11 @@ func (s *Server) view() configView {
 		if r, ok := s.Svc.B.(backend.Readiness); ok {
 			ready = r.Configured()
 		}
-		return configView{Config: c.Config(), Configurable: true, HasPassword: c.HasPassword(), Ready: ready}
+		v := configView{Config: c.Config(), Configurable: true, HasPassword: c.HasPassword(), Ready: ready}
+		if n, ok := s.Svc.B.(interface{ HasNCPassword() bool }); ok {
+			v.HasNCPassword = n.HasNCPassword()
+		}
+		return v
 	}
 	return configView{Config: backend.Config{Backend: "mock", SDN: true, DNS: true, DNSServer: "DC01"}}
 }

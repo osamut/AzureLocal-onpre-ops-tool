@@ -110,6 +110,7 @@ type PowerShell struct {
 
 	mu                                     sync.RWMutex
 	remoteHost, remoteUser, remotePassword string
+	ncUser, ncPassword                     string
 	configured                             bool
 }
 
@@ -140,7 +141,13 @@ func (p *PowerShell) Config() Config {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return Config{Backend: "powershell", Cluster: p.Cluster, RemoteHost: p.remoteHost,
-		RemoteUser: p.remoteUser, NCURI: p.NCURI, SDN: p.SDN, DNS: p.DNS, DNSServer: p.DNSServer}
+		RemoteUser: p.remoteUser, NCURI: p.NCURI, NCUser: p.ncUser, SDN: p.SDN, DNS: p.DNS, DNSServer: p.DNSServer}
+}
+
+func (p *PowerShell) HasNCPassword() bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.ncPassword != ""
 }
 
 func (p *PowerShell) HasPassword() bool {
@@ -162,6 +169,13 @@ func (p *PowerShell) SetConfig(c Config, password string) error {
 		// never reuse a stored password against a different host or user
 		p.remotePassword = ""
 	}
+	if c.NCPassword != "" {
+		p.ncPassword = c.NCPassword
+	} else if c.NCUser == "" || !strings.EqualFold(c.NCUser, p.ncUser) || !strings.EqualFold(c.NCURI, p.NCURI) {
+		// never reuse a stored password against a different user or endpoint
+		p.ncPassword = ""
+	}
+	p.ncUser = c.NCUser
 	p.Cluster, p.NCURI, p.remoteHost, p.remoteUser = c.Cluster, c.NCURI, c.RemoteHost, c.RemoteUser
 	p.SDN = c.SDN
 	p.DNS, p.DNSServer = c.DNS, c.DNSServer
@@ -296,13 +310,13 @@ if($a.spec.ipAddress){$ipc.privateIPAddress=$a.spec.ipAddress;$ipc.privateIPAllo
 $u=$a.uri.TrimEnd('/')+'/networking/v1/networkInterfaces/'+$nid
 $put={param($ipc)
 $body=@{resourceId=$nid;properties=@{privateMacAddress=$mac;privateMacAllocationMethod='Static';ipConfigurations=@(@{resourceId='ipconfig1';properties=$ipc})}} | ConvertTo-Json -Depth 20 -Compress
-Invoke-RestMethod -Method Put -Uri $u -UseDefaultCredentials -UseBasicParsing -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($body))}
+Invoke-RestMethod -Method Put -Uri $u @nca -UseBasicParsing -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($body))}
 try{$r=& $put $ipc}catch{
 $m="$($_.ErrorDetails.Message) $($_.Exception.Message)"
 if($m -notmatch 'DynamicAllocationBlocked' -or $a.spec.ipAddress){throw $m}
 # NC API version < 5 rejects dynamic IPs: pick the first free address in the subnet ourselves.
 $nb=$a.uri.TrimEnd('/')+'/networking/v1/'
-$vn=Invoke-RestMethod -Uri ($nb+'virtualNetworks/'+$a.spec.vnet) -UseDefaultCredentials -UseBasicParsing
+$vn=Invoke-RestMethod -Uri ($nb+'virtualNetworks/'+$a.spec.vnet) @nca -UseBasicParsing
 $sn=@($vn.properties.subnets | Where-Object {$_.resourceId -eq $a.spec.vsubnet})[0]
 if(-not $sn){throw "subnet $($a.spec.vsubnet) not found in $($a.spec.vnet)"}
 $pre=$sn.properties.addressPrefix -split '/';$bits=[int]$pre[1]
@@ -310,7 +324,7 @@ $by=[Net.IPAddress]::Parse($pre[0]).GetAddressBytes();[array]::Reverse($by)
 $mk=[uint64]((4294967295 -shl (32-$bits)) -band 4294967295)
 $net=[uint64][BitConverter]::ToUInt32($by,0) -band $mk
 $used=@{}
-foreach($n in @((Invoke-RestMethod -Uri ($nb+'networkInterfaces') -UseDefaultCredentials -UseBasicParsing).value)){foreach($c in @($n.properties.ipConfigurations)){if($c.properties.privateIPAddress){$used[$c.properties.privateIPAddress]=$true}}}
+foreach($n in @((Invoke-RestMethod -Uri ($nb+'networkInterfaces') @nca -UseBasicParsing).value)){foreach($c in @($n.properties.ipConfigurations)){if($c.properties.privateIPAddress){$used[$c.properties.privateIPAddress]=$true}}}
 $ip=$null;$size=[uint64]1 -shl (32-$bits)
 for($i=[uint64]4;$i -lt $size-1;$i++){$b=[BitConverter]::GetBytes([uint32]($net+$i));[array]::Reverse($b);$c=([Net.IPAddress]::new($b)).ToString();if(-not $used[$c]){$ip=$c;break}}
 if(-not $ip){throw "no free IP address in $($sn.properties.addressPrefix)"}
@@ -355,24 +369,24 @@ $cpp=@{};if($a.cluster){$cpp.Cluster=$a.cluster}
 Add-ClusterVirtualMachineRole -VMId $vmid -Name $a.spec.name @cpp | Out-Null
 if($a.spec.start){Start-ClusterGroup -Name $a.spec.name @cpp | Out-Null};'{}'`
 
-const psNCNodes = `Get-NetworkControllerNode -ComputerName $a.host | ForEach-Object {[pscustomobject]@{name=$_.Name;status="$($_.Status)"}}` + jsonTail
+const psNCNodes = `Get-NetworkControllerNode -ComputerName $a.host @ncc | ForEach-Object {[pscustomobject]@{name=$_.Name;status="$($_.Status)"}}` + jsonTail
 
 const psSDNList = `$u=$a.uri.TrimEnd('/')+'/networking/v1/'+$a.rtype;
 $r=$null;$err=$null
-foreach($i in 1..3){try{$r=Invoke-RestMethod -Uri $u -UseDefaultCredentials -UseBasicParsing -TimeoutSec 10;$err=$null;break}catch{$err="$($_.ErrorDetails.Message) $($_.Exception.Message)";if($_.ErrorDetails.Message){break};Start-Sleep -Seconds 1}}
+foreach($i in 1..3){try{$r=Invoke-RestMethod -Uri $u @nca -UseBasicParsing -TimeoutSec 10;$err=$null;break}catch{$err="$($_.ErrorDetails.Message) $($_.Exception.Message)";if($_.ErrorDetails.Message){break};Start-Sleep -Seconds 1}}
 if($err){$h=([uri]$u).Host;$dns="DNS 解決失敗";try{$dns="DNS "+((([Net.Dns]::GetHostAddresses($h)|ForEach-Object{"$_"}) -join ","))}catch{};$tcp="TCP 443 到達不可";try{$c=New-Object Net.Sockets.TcpClient;if($c.ConnectAsync($h,443).Wait(3000) -and $c.Connected){$tcp="TCP 443 到達可"};$c.Close()}catch{};throw ("$err ($u; 実行ホスト $env:COMPUTERNAME; $dns; $tcp)")}
 @($r.value) | Where-Object {$_} | ForEach-Object {$o=[ordered]@{id=$_.resourceId};if($_.properties){$_.properties.psobject.Properties | ForEach-Object {$o[$_.Name]=$_.Value}};[pscustomobject]$o}` + jsonTail
 
 const psSDNPut = `$u=$a.uri.TrimEnd('/')+'/networking/v1/'+$a.rtype+'/'+[uri]::EscapeDataString($a.id);
-$exists=$true;try{Invoke-RestMethod -Uri $u -UseDefaultCredentials -UseBasicParsing | Out-Null}catch{$exists=$false}
+$exists=$true;try{Invoke-RestMethod -Uri $u @nca -UseBasicParsing | Out-Null}catch{$exists=$false}
 if($a.create -and $exists){throw "CONFLICT: $($a.id)"};
 if(-not $a.create -and -not $exists){throw "NOTFOUND: $($a.id)"};
 $body=@{resourceId=$a.id;properties=$a.props} | ConvertTo-Json -Depth 20 -Compress;
-try{Invoke-RestMethod -Method Put -Uri $u -UseDefaultCredentials -UseBasicParsing -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | Out-Null}catch{throw ("$($_.ErrorDetails.Message) $($_.Exception.Message)")};'{}'`
+try{Invoke-RestMethod -Method Put -Uri $u @nca -UseBasicParsing -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | Out-Null}catch{throw ("$($_.ErrorDetails.Message) $($_.Exception.Message)")};'{}'`
 
 const psSDNDelete = `$cmd="NetworkController"+$a.noun;
-if(-not @(& ("Get-"+$cmd) -ConnectionUri $a.uri -ResourceId $a.id -ErrorAction SilentlyContinue).Count){throw "NOTFOUND: $($a.id)"};
-& ("Remove-"+$cmd) -ConnectionUri $a.uri -ResourceId $a.id -Force | Out-Null;'{}'`
+if(-not @(& ("Get-"+$cmd) -ConnectionUri $a.uri -ResourceId $a.id @ncc -ErrorAction SilentlyContinue).Count){throw "NOTFOUND: $($a.id)"};
+& ("Remove-"+$cmd) -ConnectionUri $a.uri -ResourceId $a.id @ncc -Force | Out-Null;'{}'`
 
 var sdnRESTTypes = map[string]string{
 	KindVirtualNetworks: "virtualNetworks",
@@ -392,6 +406,21 @@ var sdnNouns = map[string]string{
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 var nodePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$`)
+
+// psNCAuth builds the credential splats for Network Controller calls: $nca for Invoke-RestMethod
+// and $ncc for the NetworkController cmdlets. Without ncUser the executing identity is used.
+const psNCAuth = `$nca=@{UseDefaultCredentials=$true};$ncc=@{};if($a.ncUser){$ncr=New-Object pscredential($a.ncUser,(ConvertTo-SecureString $a.ncPass -AsPlainText -Force));$nca=@{Credential=$ncr};$ncc=@{Credential=$ncr}};`
+
+// runNC runs a script that talks to the Network Controller, handing it the configured credential.
+func (p *PowerShell) runNC(ctx context.Context, script string, args map[string]any) ([]byte, error) {
+	p.mu.RLock()
+	user, pass := p.ncUser, p.ncPassword
+	p.mu.RUnlock()
+	if user != "" {
+		args["ncUser"], args["ncPass"] = user, pass
+	}
+	return p.run(ctx, psNCAuth+script, args)
+}
 
 func (p *PowerShell) run(ctx context.Context, script string, args any) ([]byte, error) {
 	ex, _, _ := p.snapshot()
@@ -472,7 +501,7 @@ func (p *PowerShell) CreateVM(ctx context.Context, s VMSpec) error {
 	if s.VNet != "" && p.ncURI() == "" {
 		return badRequest("SDN is disabled: enable SDN in the connection settings to attach a virtual network")
 	}
-	_, err := p.run(ctx, psCreateVM, map[string]any{"node": s.Node, "spec": s, "uri": p.ncURI()})
+	_, err := p.runNC(ctx, psCreateVM, map[string]any{"node": s.Node, "spec": s, "uri": p.ncURI()})
 	return err
 }
 
@@ -516,7 +545,7 @@ func (p *PowerShell) NCStatus(ctx context.Context) (NCStatus, error) {
 	if err != nil {
 		return NCStatus{Endpoint: p.ncURI(), State: "NotConfigured"}, nil
 	}
-	b, err := p.run(ctx, psNCNodes, map[string]string{"host": host})
+	b, err := p.runNC(ctx, psNCNodes, map[string]any{"host": host})
 	if err != nil {
 		return NCStatus{Endpoint: p.ncURI(), State: "Unreachable"}, err
 	}
@@ -541,7 +570,7 @@ func (p *PowerShell) SDNList(ctx context.Context, kind string) ([]Resource, erro
 	if p.ncURI() == "" {
 		return nil, errSDNOff
 	}
-	b, err := p.run(ctx, psSDNList, map[string]string{"noun": noun, "rtype": sdnRESTTypes[kind], "uri": p.ncURI()})
+	b, err := p.runNC(ctx, psSDNList, map[string]any{"noun": noun, "rtype": sdnRESTTypes[kind], "uri": p.ncURI()})
 	if err != nil {
 		return nil, err
 	}
@@ -564,7 +593,7 @@ func (p *PowerShell) sdnPut(ctx context.Context, kind string, r Resource, create
 			props[k] = v
 		}
 	}
-	_, err := p.run(ctx, psSDNPut, map[string]any{"noun": sdnNouns[kind], "rtype": sdnRESTTypes[kind], "uri": p.ncURI(),
+	_, err := p.runNC(ctx, psSDNPut, map[string]any{"noun": sdnNouns[kind], "rtype": sdnRESTTypes[kind], "uri": p.ncURI(),
 		"id": r.ID(), "props": props, "create": create})
 	return err
 }
@@ -588,6 +617,6 @@ func (p *PowerShell) SDNDelete(ctx context.Context, kind, id string) error {
 	if p.ncURI() == "" {
 		return errSDNOff
 	}
-	_, err := p.run(ctx, psSDNDelete, map[string]string{"noun": noun, "uri": p.ncURI(), "id": id})
+	_, err := p.runNC(ctx, psSDNDelete, map[string]any{"noun": noun, "uri": p.ncURI(), "id": id})
 	return err
 }

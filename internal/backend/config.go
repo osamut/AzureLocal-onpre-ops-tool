@@ -26,7 +26,7 @@ func (c Config) CacheKey() string {
 	if c.Cluster == "" && c.RemoteHost == "" {
 		return ""
 	}
-	return strings.ToLower(c.Cluster + "|" + c.RemoteHost + "|" + c.RemoteUser)
+	return strings.ToLower(c.Cluster + "|" + c.RemoteHost + "|" + c.RemoteUser + "|" + c.NCUser)
 }
 
 // LoadConfig reads a saved configuration; ok is false when the file does not exist.
@@ -68,6 +68,9 @@ type Config struct {
 	RemoteUser string `json:"remoteUser"` // optional DOMAIN\user for the jump host
 	SDN        bool   `json:"sdn"`        // manage SDN (Network Controller); false = plain Hyper-V cluster tool
 	NCURI      string `json:"ncUri"`      // Network Controller REST URI (used only when SDN is on)
+	NCUser     string `json:"ncUser"`     // optional DOMAIN\user for the Network Controller REST/cmdlet calls (empty = executing identity)
+	// NCPassword is input-only: Config() never fills it, so it is neither returned nor saved.
+	NCPassword string `json:"ncPassword,omitempty"`
 	DNS        bool   `json:"dns"`        // read DNS information from DNSServer
 	DNSServer  string `json:"dnsServer"`  // DNS server host name (used only when DNS is on)
 }
@@ -90,6 +93,9 @@ func (c Config) Validate() error {
 	}
 	if c.RemoteUser != "" && !userPattern.MatchString(c.RemoteUser) {
 		return badRequest("invalid remote user")
+	}
+	if c.NCUser != "" && !userPattern.MatchString(c.NCUser) {
+		return badRequest("invalid network controller user")
 	}
 	if c.DNS && c.DNSServer == "" {
 		return badRequest("DNS server is required when DNS is enabled")

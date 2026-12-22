@@ -93,6 +93,43 @@ func TestPSErrorMapping(t *testing.T) {
 	}
 }
 
+func TestPSNCCredential(t *testing.T) {
+	f := &fakeExec{out: "[]"}
+	p := &PowerShell{Exec: f}
+	cfg := Config{SDN: true, NCURI: "https://nc.local", NCUser: `OSAMUT\ncadmin`, NCPassword: "s3cret"}
+	if err := p.SetConfig(cfg, ""); err != nil {
+		t.Fatal(err)
+	}
+	p.Exec = f // SetConfig installs a real executor; keep the fake
+	if _, err := p.SDNList(context.Background(), KindNSGs); err != nil {
+		t.Fatal(err)
+	}
+	m := f.args.(map[string]any)
+	if m["ncUser"] != `OSAMUT\ncadmin` || m["ncPass"] != "s3cret" {
+		t.Fatalf("credential not passed: %v", m)
+	}
+	if strings.Contains(f.script, "s3cret") || !strings.Contains(f.script, "@nca") {
+		t.Fatal("password must travel in args and the script must use the credential splat")
+	}
+	if c := p.Config(); c.NCPassword != "" || !p.HasNCPassword() {
+		t.Fatalf("password must not be exposed: %+v", c)
+	}
+	// blank password keeps the stored one for the same user/endpoint, but not for another user
+	cfg.NCPassword = ""
+	_ = p.SetConfig(cfg, "")
+	if !p.HasNCPassword() {
+		t.Fatal("stored password should be kept")
+	}
+	cfg.NCUser = `OSAMUT\other`
+	_ = p.SetConfig(cfg, "")
+	if p.HasNCPassword() {
+		t.Fatal("password must not be reused for a different user")
+	}
+	if (Config{NCUser: "a'b"}).Validate() == nil {
+		t.Fatal("invalid ncUser accepted")
+	}
+}
+
 func TestPSSDNPutPayload(t *testing.T) {
 	f := &fakeExec{out: "{}"}
 	p := &PowerShell{Exec: f, SDN: true, NCURI: "https://nc.local"}

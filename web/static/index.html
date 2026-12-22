@@ -131,6 +131,9 @@
           <h4 class="fsec">🌐 SDN</h4>
           <label class="chk wide"><input name="sdn" type="checkbox"> SDN (Network Controller) を管理する</label>
           <label id="nc-row" class="wide" hidden>Network Controller URI <input name="ncUri" placeholder="https://NC01.contoso.local"></label>
+          <div id="nc-cred" class="cfgnote wide" hidden><b>Network Controller の認証情報 (オプション)</b> 空欄 = 実行ユーザー(踏み台ホスト指定時はその管理ユーザー)の資格情報で接続します。NC への接続だけ別のアカウントを使う場合に指定してください。パスワードはメモリ上のみで保存されません。</div>
+          <label id="nc-user-row" class="wide" hidden>NC ユーザー <input name="ncUser" placeholder="OSAMUT\ncadmin (空欄 = 実行ユーザー)"></label>
+          <label id="nc-pass-row" class="wide" hidden>NC パスワード <input name="ncPassword" type="password" autocomplete="off" placeholder="保存されません"></label>
           <div class="row"><button type="button" id="cfg-save">保存して接続テスト</button></div>
           <pre id="cfg-result"></pre>
         </form>

@@ -501,10 +501,10 @@ function initSettings() {
   const f = $("#cfg");
   const syncDNS = () => { $("#dns-row").hidden = !f.elements.dns.checked; };
   f.elements.dns.addEventListener("change", syncDNS);
-  const syncNC = () => { $("#nc-row").hidden = !f.elements.sdn.checked; };
+  const syncNC = () => { for (const id of ["nc-row", "nc-cred", "nc-user-row", "nc-pass-row"]) $("#" + id).hidden = !f.elements.sdn.checked; };
   f.elements.sdn.addEventListener("change", syncNC);
   api("GET", "/api/config").then((c) => {
-    for (const k of ["cluster", "remoteHost", "remoteUser", "ncUri"]) f.elements[k].value = c[k] || "";
+    for (const k of ["cluster", "remoteHost", "remoteUser", "ncUri", "ncUser"]) f.elements[k].value = c[k] || "";
     setClusterName(c.cluster);
     f.elements.sdn.checked = !!c.sdn;
     f.elements.dns.checked = !!c.dns;
@@ -513,6 +513,7 @@ function initSettings() {
     applyDNS(c.dns);
     applySDN(c.sdn);
     f.elements.password.placeholder = c.hasPassword ? "(保存済み。変更しない場合は空欄)" : "";
+    f.elements.ncPassword.placeholder = c.hasNcPassword ? "(保存済み。変更しない場合は空欄)" : "保存されません";
     if (c.configurable && !c.configured) {
       showTab("settings");
       $("#cfg-result").textContent = "最初に、管理するクラスターを指定してください。";
@@ -533,6 +534,8 @@ function initSettings() {
       applyDNS(body.dns);
       setClusterName(body.cluster);
       f.elements.password.value = "";
+      f.elements.ncPassword.value = "";
+      f.elements.ncPassword.placeholder = body.ncUser ? "(保存済み。変更しない場合は空欄)" : "保存されません";
       out.textContent = "接続テスト中…";
       const r = await api("POST", "/api/config/test");
       const line = (n, x) => `${n}: ${x.ok ? "OK " + (x.state || "") + (x.nodes != null ? ` (${x.nodes} ノード)` : "") : "失敗 - " + x.error}`;
