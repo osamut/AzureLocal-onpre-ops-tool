@@ -90,7 +90,7 @@ func (s *Server) hostSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) vmSettingsGet(w http.ResponseWriter, r *http.Request) {
-	v, err := s.Svc.B.VMSettings(r.Context(), r.PathValue("id"))
+	v, err := s.Svc.B.VMSettings(backend.WithVMHint(r.Context(), s.vmHint(r)), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -109,7 +109,10 @@ func (s *Server) vmSettingsSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	s.submit(w, r, "vm settings "+id, func(ctx context.Context) error { return s.Svc.B.SetVMSettings(ctx, id, v) })
+	hint := s.vmHint(r)
+	s.submit(w, r, "vm settings "+id, func(ctx context.Context) error {
+		return s.Svc.B.SetVMSettings(backend.WithVMHint(ctx, hint), id, v)
+	})
 }
 
 // vmPerf collapses concurrent polls into one remote query and reuses a result for a few seconds.

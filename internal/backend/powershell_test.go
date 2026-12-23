@@ -93,6 +93,19 @@ func TestPSErrorMapping(t *testing.T) {
 	}
 }
 
+func TestPSVMSettingsUsesHint(t *testing.T) {
+	f := &fakeExec{out: `{"id":"1","name":"vm1"}`}
+	p := &PowerShell{Exec: f}
+	ctx := WithVMHint(context.Background(), VM{Name: "vm1", Node: "N1"})
+	if _, err := p.VMSettings(ctx, "11111111-2222-3333-4444-555555555555"); err != nil {
+		t.Fatal(err)
+	}
+	m := f.args.(map[string]any)
+	if m["hintName"] != "vm1" || m["hintNode"] != "N1" {
+		t.Fatalf("hint not passed: %v", m)
+	}
+}
+
 func TestPSNCCredential(t *testing.T) {
 	f := &fakeExec{out: "[]"}
 	p := &PowerShell{Exec: f}

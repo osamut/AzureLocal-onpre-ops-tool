@@ -220,14 +220,14 @@ return '{}'`
 const psGetVMSettings = psFindVM + `
 if($f.offline){throw "CONFLICT: $($f.name) is offline in the cluster; start it first"}
 $r=Invoke-Command -ComputerName $f.node -ScriptBlock{param($id)
-$vm=Get-VM | Where-Object {"$($_.Id)" -eq $id};$m=Get-VMMemory -VM $vm
+$vm=Get-VM -Id ([guid]$id) -ErrorAction SilentlyContinue;if(-not $vm){throw "STALE: vm moved"};$m=Get-VMMemory -VM $vm
 [pscustomobject]@{id="$($vm.Id)";name=$vm.Name;node=$env:COMPUTERNAME;state="$($vm.State)";cpuCount=[int](Get-VMProcessor -VM $vm).Count;startupMB=[int]($m.Startup/1MB);dynamicMemory=[bool]$m.DynamicMemoryEnabled;minMB=[int]($m.Minimum/1MB);maxMB=[int]($m.Maximum/1MB);notes="$($vm.Notes)";autoStart="$($vm.AutomaticStartAction)";autoStop="$($vm.AutomaticStopAction)"}} -ArgumentList $a.id
 $r | Select-Object id,name,node,state,cpuCount,startupMB,dynamicMemory,minMB,maxMB,notes,autoStart,autoStop` + jsonTail
 
 const psSetVMSettings = psFindVM + `
 if($f.offline){throw "CONFLICT: $($f.name) is offline in the cluster; start it first"}
 Invoke-Command -ComputerName $f.node -ScriptBlock{param($id,$s)
-$vm=Get-VM | Where-Object {"$($_.Id)" -eq $id}
+$vm=Get-VM -Id ([guid]$id) -ErrorAction SilentlyContinue;if(-not $vm){throw "STALE: vm moved"}
 $off=($vm.State -eq 'Off')
 if($off){Set-VMProcessor -VM $vm -Count ([int]$s.cpuCount)}elseif([int](Get-VMProcessor -VM $vm).Count -ne [int]$s.cpuCount){throw "CONFLICT: changing the CPU count requires the VM to be off"}
 if($s.dynamicMemory){
@@ -383,7 +383,7 @@ func (p *PowerShell) VMSettings(ctx context.Context, id string) (VMSettings, err
 	if !idPattern.MatchString(id) {
 		return v, badRequest("invalid vm id")
 	}
-	b, err := p.run(ctx, psGetVMSettings, map[string]string{"id": id})
+	b, err := p.runVM(ctx, psGetVMSettings, map[string]any{"id": id})
 	if err != nil {
 		return v, err
 	}
@@ -398,7 +398,7 @@ func (p *PowerShell) SetVMSettings(ctx context.Context, id string, v VMSettings)
 	if err := v.Validate(); err != nil {
 		return err
 	}
-	_, err := p.run(ctx, psSetVMSettings, map[string]any{"id": id, "spec": v})
+	_, err := p.runVM(ctx, psSetVMSettings, map[string]any{"id": id, "spec": v})
 	return err
 }
 
