@@ -124,7 +124,8 @@ function drawPage(t) {
 function vmOps(v) {
   const run = v.state === "Running", off = v.state === "Off" || v.state === "Saved";
   const quick = run ? mkBtn("シャットダウン", () => power(v, "shutdown", "シャットダウン", "Stopping", "Off")()) : (off || v.state === "Paused") ? mkBtn(v.state === "Paused" ? "再開" : "起動", () => power(v, "start", "起動", "Starting", "Running")()) : "";
-  return [quick, mkBtn("操作 ▾", (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu({ t: "vm", id: v.id }, r.left, r.bottom); })];
+  return [quick, Object.assign(mkBtn("操作 ▾", (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu({ t: "vm", id: v.id }, r.left, r.bottom); }),
+    { onmouseenter: () => { if (v.state !== "Offline") prefetchVMSettings(v).catch(() => {}); } })];
 }
 
 

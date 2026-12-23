@@ -260,6 +260,7 @@ function items(T) {
     case "vm": {
       const v = findVM(T.id); if (!v) return [];
       const run = v.state === "Running", q = v.state === "Off" || v.state === "Saved";
+      if (typeof prefetchVMSettings === "function" && !v.offline) prefetchVMSettings(v).catch(() => {});
       return [
         ...(run ? [["コンソール", () => console_(v)], ["RDP ファイルを開く", () => { location.href = `/api/vms/${encodeURIComponent(v.id)}/console.rdp`; }], SEP,
           ["シャットダウン", power(v, "shutdown", "シャットダウン", "Stopping", "Off")], ["電源オフ", power(v, "stop", "電源オフ", "Stopping", "Off")], ["再起動", power(v, "restart", "再起動", "Restarting", "Running")], ["一時停止", power(v, "pause", "一時停止", "Pausing", "Paused")]]

@@ -345,9 +345,22 @@ async function hostSettings(node) {
   ], (v) => { op("PUT", "/api/hosts/" + encodeURIComponent(node), { ...v, node }, "ホスト設定: " + node); }, "保存");
 }
 
+const vmSetCache = new Map();
+// Start fetching the settings as soon as the VM menu is built so the dialog opens instantly.
+function prefetchVMSettings(vm) {
+  const c = vmSetCache.get(vm.id);
+  if (c && Date.now() - c.t < 30000) return c.p;
+  const p = api("GET", `/api/vms/${encodeURIComponent(vm.id)}/settings`);
+  p.catch(() => vmSetCache.delete(vm.id));
+  vmSetCache.set(vm.id, { t: Date.now(), p });
+  return p;
+}
+
 async function vmSettings(vm) {
   let s;
-  try { s = await api("GET", `/api/vms/${encodeURIComponent(vm.id)}/settings`); } catch (e) { toast("VM 設定の取得に失敗: " + e.message, true); return; }
+  const waiting = setTimeout(() => toast("VM 設定を取得中…"), 400);
+  try { s = await prefetchVMSettings(vm); } catch (e) { toast("VM 設定の取得に失敗: " + e.message, true); return; } finally { clearTimeout(waiting); }
+  vmSetCache.delete(vm.id);
   const off = s.state === "Off";
   formDialog(`仮想マシンの設定: ${s.name} (${JA[s.state] || s.state})`, [
     { key: "cpuCount", label: "vCPU 数" + (off ? "" : " (変更は停止中のみ)"), type: "number", min: 1, max: 240, value: s.cpuCount, required: true, readonly: !off },
