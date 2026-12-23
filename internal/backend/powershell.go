@@ -233,8 +233,8 @@ $cn | ForEach-Object {$x=$m[$_.Name];[pscustomobject]@{name=$_.Name;state="$($_.
 
 const psVMs = psClusterVMs + `
 $out=@();if($nodes.Count -and $cvm.Count){$out+=@(Invoke-Command -ComputerName $nodes -ScriptBlock{
-Get-VM | Where-Object {($using:cvm) -contains $_.Name} | ForEach-Object {[pscustomobject]@{id="$($_.Id)";name=$_.Name;node=$env:COMPUTERNAME;state="$($_.State)";cpuCount=$_.ProcessorCount;memoryMB=[int64]($_.MemoryStartup/1MB)}}
-} | Select-Object id,name,node,state,cpuCount,memoryMB)}
+Get-VM | Where-Object {($using:cvm) -contains $_.Name} | ForEach-Object {[pscustomobject]@{id="$($_.Id)";name=$_.Name;node=$env:COMPUTERNAME;state="$($_.State)";cpuCount=$_.ProcessorCount;memoryMB=[int64]($_.MemoryStartup/1MB);cfg=$(try{$m=Get-VMMemory -VM $_ -ErrorAction Stop;[pscustomobject]@{startupMB=[int]($m.Startup/1MB);dynamicMemory=[bool]$m.DynamicMemoryEnabled;minMB=[int]($m.Minimum/1MB);maxMB=[int]($m.Maximum/1MB);notes="$($_.Notes)";autoStart="$($_.AutomaticStartAction)";autoStop="$($_.AutomaticStopAction)"}}catch{$null})}}
+} | Select-Object id,name,node,state,cpuCount,memoryMB,cfg)}
 $seen=@($out | ForEach-Object {$_.name})
 foreach($g in $cg){if($seen -notcontains $g.Name){$out+=[pscustomobject]@{id="cg-"+(([Text.Encoding]::UTF8.GetBytes($g.Name) | ForEach-Object {$_.ToString('x2')}) -join '');name=$g.Name;node="$($g.OwnerNode)";state=$(if("$($g.State)" -eq 'Offline'){'Off'}else{"$($g.State)"});cpuCount=0;memoryMB=0}}}
 $out` + jsonTail

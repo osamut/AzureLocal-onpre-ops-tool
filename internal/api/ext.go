@@ -90,7 +90,13 @@ func (s *Server) hostSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) vmSettingsGet(w http.ResponseWriter, r *http.Request) {
-	v, err := s.Svc.B.VMSettings(backend.WithVMHint(r.Context(), s.vmHint(r)), r.PathValue("id"))
+	hint := s.vmHint(r)
+	if c := hint.Cfg; c != nil && r.URL.Query().Get("live") == "" {
+		writeJSON(w, http.StatusOK, backend.VMSettings{ID: hint.ID, Name: hint.Name, Node: hint.Node, State: hint.State, CPUCount: hint.CPUCount,
+			StartupMB: c.StartupMB, DynamicMemory: c.DynamicMemory, MinMB: c.MinMB, MaxMB: c.MaxMB, Notes: c.Notes, AutoStart: c.AutoStart, AutoStop: c.AutoStop})
+		return
+	}
+	v, err := s.Svc.B.VMSettings(backend.WithVMHint(r.Context(), hint), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, err)
 		return

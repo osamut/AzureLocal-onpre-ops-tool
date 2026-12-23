@@ -24,6 +24,18 @@ type VM struct {
 	State    string `json:"state"`
 	CPUCount int    `json:"cpuCount"`
 	MemoryMB int64  `json:"memoryMB"`
+	// Cfg holds the settings-dialog values gathered with the list so the dialog opens without a remote call.
+	Cfg *VMCfg `json:"cfg,omitempty"`
+}
+
+type VMCfg struct {
+	StartupMB     int    `json:"startupMB"`
+	DynamicMemory bool   `json:"dynamicMemory"`
+	MinMB         int    `json:"minMB"`
+	MaxMB         int    `json:"maxMB"`
+	Notes         string `json:"notes"`
+	AutoStart     string `json:"autoStart"`
+	AutoStop      string `json:"autoStop"`
 }
 
 type VSwitch struct {
