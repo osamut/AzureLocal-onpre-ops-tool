@@ -2,7 +2,7 @@ const sp = (s) => s.properties || s;
 const sname = (s) => s.resourceId || s.name || "?";
 const refName = (x) => { const v = x && (x.resourceRef || x); return typeof v === "string" ? v.split("/").pop() : ""; };
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const del = (kind, r) => { if (confirm(`${r.id} を削除しますか?`)) op("DELETE", `/api/sdn/${kind}/${encodeURIComponent(r.id)}`, null, `削除: ${r.id}`); };
+const del = async (kind, r) => { if (await ask(`${r.id} を削除しますか?`)) op("DELETE", `/api/sdn/${kind}/${encodeURIComponent(r.id)}`, null, `削除: ${r.id}`); };
 const put = (kind, r, label) => op("PUT", `/api/sdn/${kind}/${encodeURIComponent(r.id)}`, r, label);
 const nsgIDs = () => (state.data["sdn/nsgs"] || []).map((r) => r.id);
 
@@ -46,7 +46,7 @@ function vnetCard(r) {
   const prefixes = (r.addressSpace && r.addressSpace.addressPrefixes) || [];
   const subs = r.subnets || [];
   const rows = subs.map((s, i) => subnetRow(i, [sname(s), sp(s).addressPrefix || "", refName(sp(s).accessControlList) || "-"],
-    () => vnetSubnetForm(r, i), () => { if (confirm(`サブネット ${sname(s)} を削除しますか?`)) { const n = clone(r); n.subnets.splice(i, 1); put("virtualnetworks", n, `サブネット削除: ${sname(s)}`); } }));
+    () => vnetSubnetForm(r, i), async () => { if (await ask(`サブネット ${sname(s)} を削除しますか?`)) { const n = clone(r); n.subnets.splice(i, 1); put("virtualnetworks", n, `サブネット削除: ${sname(s)}`); } }));
   const edit_ = () => formDialog(`仮想ネットワークの編集: ${r.id}`, [
     { key: "name", label: "名前", value: r.id, readonly: true },
     { key: "prefix", label: "アドレス空間 (カンマ区切り)", required: true, value: prefixes.join(", ") },
@@ -81,7 +81,7 @@ function lnCard(r) {
   const subs = r.subnets || [];
   const hnv = !!r.networkVirtualizationEnabled;
   const rows = subs.map((s, i) => subnetRow(i, [sname(s), sp(s).vlanID != null ? sp(s).vlanID : sp(s).vlanId, sp(s).addressPrefix || "", (sp(s).defaultGateways || []).join(", ") || "-"],
-    () => lnSubnetForm(r, i), () => { if (confirm(`サブネット ${sname(s)} を削除しますか?`)) { const n = clone(r); n.subnets.splice(i, 1); put("logicalnetworks", n, `サブネット削除: ${sname(s)}`); } }));
+    () => lnSubnetForm(r, i), async () => { if (await ask(`サブネット ${sname(s)} を削除しますか?`)) { const n = clone(r); n.subnets.splice(i, 1); put("logicalnetworks", n, `サブネット削除: ${sname(s)}`); } }));
   return sdnCard(r, "logicalnetworks", h("span", { class: "meta" }, hnv ? "種類: HNV プロバイダーネットワーク (オーバーレイ)" : "種類: オーバーレイなし VLAN ネットワーク"),
     ["#", "サブネット", "VLAN ID", "プレフィックス", "ゲートウェイ", ""], rows, "+ サブネット", () => lnSubnetForm(r, -1), vmChips(hnv ? vmsOfProvider(r.id) : vmsOfNet(r.id), true));
 }
@@ -110,7 +110,7 @@ function nsgCard(r) {
   const rules = r.aclRules || [];
   const rows = rules.map((x, i) => h("tr", {}, h("td", {}, `ルール ${i + 1}`), [sname(x), sp(x).priority, sp(x).type, sp(x).action, sp(x).protocol,
     `${sp(x).sourceAddressPrefix || "*"} → ${sp(x).destinationAddressPrefix || "*"}:${sp(x).destinationPortRange || "*"}`].map((c) => h("td", {}, c)),
-    h("td", { class: "act" }, h("button", { class: "danger", onclick: () => { if (confirm(`ルール ${sname(x)} を削除しますか?`)) { const n = clone(r); n.aclRules.splice(i, 1); put("nsgs", n, `ルール削除: ${sname(x)}`); } } }, "削除"))));
+    h("td", { class: "act" }, h("button", { class: "danger", onclick: async () => { if (await ask(`ルール ${sname(x)} を削除しますか?`)) { const n = clone(r); n.aclRules.splice(i, 1); put("nsgs", n, `ルール削除: ${sname(x)}`); } } }, "削除"))));
   return sdnCard(r, "nsgs", h("span", { class: "meta" }, `${rules.length} 件のルール`),
     ["#", "ルール", "優先度", "方向", "動作", "プロトコル", "送信元 → 宛先"].concat([""]), rows, "+ ルール", () => nsgRuleForm(r));
 }

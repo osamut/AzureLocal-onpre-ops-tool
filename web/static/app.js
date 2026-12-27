@@ -102,9 +102,25 @@ function table(cols, rows, rowFn) {
 
 const renderers = {};
 
-function deleteVM(vm) {
-  if (!confirm(`${vm.node} 上の仮想マシン "${vm.name}" を削除しますか?\n電源を切り、クラスターから削除されます。`)) return;
-  const files = confirm(`VM のディスクファイル (VHDX) とフォルダーも削除しますか?\nOK = ファイルも削除 (元に戻せません)\nキャンセル = ファイルは残す`);
+// In-page replacement for confirm(): shown in the middle of the page instead of the browser's top bar.
+function ask(message, opts) {
+  opts = opts || {};
+  return new Promise((resolve) => {
+    let result = false;
+    const dlg = h("dialog", { class: "askdlg" },
+      h("div", { class: "askmsg" }, message),
+      h("div", { class: "row" },
+        h("button", { type: "button", onclick: () => dlg.close() }, opts.cancel || "キャンセル"),
+        h("button", { type: "button", class: opts.danger === false ? "" : "danger", onclick: () => { result = true; dlg.close(); } }, opts.ok || "削除")));
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
+async function deleteVM(vm) {
+  if (!(await ask(`${vm.node} 上の仮想マシン "${vm.name}" を削除しますか?\n電源を切り、クラスターから削除されます。`, { ok: "削除する" }))) return;
+  const files = await ask(`VM のディスクファイル (VHDX) とフォルダーも削除しますか?\n「ファイルも削除」は元に戻せません。`, { ok: "ファイルも削除", cancel: "ファイルは残す" });
   vmop(vm, "Deleting", null, "DELETE", `/api/vms/${encodeURIComponent(vm.id)}${files ? "?deleteFiles=1" : ""}`, null, `VM 削除: ${vm.name}`)
     .then((ok) => { if (ok) { state.data.vms = (state.data.vms || []).filter((v) => v.id !== vm.id); vmShow(); } });
 }
@@ -298,8 +314,8 @@ async function createVM(v) {
         const m = /STORAGE_EXISTS:\s*(.+)$/m.exec(j.error || "");
         if (m && !v.overwrite) {
           const dir = m[1].trim();
-          if (confirm(`ストレージフォルダーが既に存在します:\n${dir}\n\n削除して VM を作り直しますか?`) &&
-              confirm(`最終確認\n\n"${dir}" とその中身がすべて完全に削除されます。\n元に戻せません。本当に削除しますか?`)) {
+          if ((await ask(`ストレージフォルダーが既に存在します:\n${dir}\n\n削除して VM を作り直しますか?`, { ok: "削除して作り直す" })) &&
+              (await ask(`最終確認\n\n"${dir}" とその中身がすべて完全に削除されます。\n元に戻せません。本当に削除しますか?`, { ok: "完全に削除する" }))) {
             return createVM({ ...v, overwrite: true });
           }
           delete state.pending[v.name]; vmShow();
@@ -399,9 +415,9 @@ async function newVSwitch() {
   });
 }
 
-function deleteVSwitch(s) {
-  if (!confirm(`${s.node} の仮想スイッチ "${s.name}" を削除しますか?\n接続中の VM がある場合は失敗します。`)) return;
-  if (!confirm(`本当に削除しますか?\nスイッチを削除するとネットワーク接続が切れる場合があります。(2 回目の確認)`)) return;
+async function deleteVSwitch(s) {
+  if (!(await ask(`${s.node} の仮想スイッチ "${s.name}" を削除しますか?\n接続中の VM がある場合は失敗します。`))) return;
+  if (!(await ask(`本当に削除しますか?\nスイッチを削除するとネットワーク接続が切れる場合があります。(2 回目の確認)`, { ok: "完全に削除する" }))) return;
   op("DELETE", `/api/vswitches/${encodeURIComponent(s.node)}/${encodeURIComponent(s.name)}`, null, `仮想スイッチ削除: ${s.name}`);
 }
 

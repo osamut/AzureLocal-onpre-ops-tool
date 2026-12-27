@@ -55,7 +55,7 @@ function drawHosts() {
 const nodeBusy = {};
 async function nodeAction(n, action) {
   const pause = action === "pause", label = `${pause ? "一時停止 (ドレイン)" : "再開"}: ${n.name}`;
-  if (pause && !confirm(`${n.name} を一時停止し、実行中の VM を他のノードへ退避します。よろしいですか?`)) return;
+  if (pause && !(await ask(`${n.name} を一時停止し、実行中の VM を他のノードへ退避します。よろしいですか?`, { ok: "一時停止する", danger: false }))) return;
   nodeBusy[n.name] = pause ? "Draining" : "Resuming";
   drawMaint();
   const poll = setInterval(() => api("POST", "/api/refresh").catch(() => {}), 3000);
