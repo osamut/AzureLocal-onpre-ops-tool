@@ -17,7 +17,9 @@ import (
 	"sync"
 	"time"
 
+	"hvcm/internal/azure"
 	"hvcm/internal/backend"
+	"hvcm/internal/hydration"
 	"hvcm/internal/service"
 )
 
@@ -26,6 +28,8 @@ type Server struct {
 	Static http.Handler
 	Launch func(node, vmName string) error // opens the VM console; nil = vmconnect.exe
 	OpLog  *backend.OpLog                  // change-operation audit log; nil = disabled
+	Az     *azure.Manager                  // Azure sign-in / ARM lookups; nil = disabled
+	Hyd    *hydration.Manager              // unofficial VM hydration runs; nil = disabled
 
 	// AllowedHosts lists the Host header values (without port) the server answers to; nil = no check (tests).
 	AllowedHosts []string
@@ -103,6 +107,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/oplog", s.opLogList)
 	mux.HandleFunc("PUT /api/config", s.putConfig)
 	mux.HandleFunc("POST /api/config/test", s.testConfig)
+	mux.HandleFunc("GET /api/azure", s.azureGet)
+	mux.HandleFunc("POST /api/azure", s.azurePost)
+	mux.HandleFunc("GET /api/azure/resources", s.azureResources)
+	mux.HandleFunc("POST /api/hydration/run", s.hydrationRun)
+	mux.HandleFunc("GET /api/hydration/runs/{id}", s.hydrationGet)
 	if s.Static != nil {
 		mux.Handle("/", s.Static)
 	}
@@ -133,6 +142,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.AllowedHosts != nil && !allowed[hostOnly(r.Host)] {
 			deny(w, "host not allowed")
+			return
+		}
+		if s.azureCallback(w, r) {
 			return
 		}
 		if sf := r.Header.Get("Sec-Fetch-Site"); sf == "cross-site" || sf == "same-site" {

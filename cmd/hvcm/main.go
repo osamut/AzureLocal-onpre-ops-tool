@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"hvcm/internal/api"
+	"hvcm/internal/azure"
 	"hvcm/internal/backend"
+	"hvcm/internal/hydration"
 	"hvcm/internal/service"
 	"hvcm/web"
 )
@@ -96,7 +98,19 @@ func main() {
 	defer stop()
 	go svc.Run(ctx, *poll)
 
-	srv := &http.Server{Addr: *addr, Handler: (&api.Server{Svc: svc, Static: web.Handler(), OpLog: backend.NewOpLog(*opDir), ConfigPath: *cfgPath, Token: token, AllowedHosts: hosts}).Handler(),
+	azPath := ""
+	if *cfgPath != "" {
+		azPath = filepath.Join(filepath.Dir(*cfgPath), "azure.json")
+	}
+	az := azure.NewManager(azPath)
+	var runner hydration.Runner = hydration.PowerShellRunner{}
+	if *mode == "mock" {
+		az.Mock = true
+		runner = hydration.MockRunner{}
+	}
+
+	srv := &http.Server{Addr: *addr, Handler: (&api.Server{Svc: svc, Static: web.Handler(), OpLog: backend.NewOpLog(*opDir), ConfigPath: *cfgPath, Token: token, AllowedHosts: hosts,
+		Az: az, Hyd: hydration.NewManager(runner)}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

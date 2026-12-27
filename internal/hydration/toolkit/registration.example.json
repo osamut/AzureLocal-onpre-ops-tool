@@ -1,0 +1,19 @@
+{
+  "TenantId": "11111111-1111-1111-1111-111111111111",
+  "SubscriptionId": "22222222-2222-2222-2222-222222222222",
+  "ResourceGroup": "lab-vm-rg",
+  "MachineName": "lab-imported-vm",
+  "Location": "japaneast",
+  "ClusterId": "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/lab-infra-rg/providers/Microsoft.AzureStackHCI/clusters/lab-cluster",
+  "CustomLocationId": "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/lab-infra-rg/providers/Microsoft.ExtendedLocation/customLocations/lab-cl",
+  "LogicalNetworkId": "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/lab-infra-rg/providers/Microsoft.AzureStackHCI/logicalNetworks/lnet1",
+  "LocalVmName": "ImportedVM",
+  "_comment_ExpectedVmId": "必須ではない。同一名の仮想マシンが存在する場合のみ利用",
+  "ExpectedVmId": "33333333-3333-3333-3333-333333333333",
+  "OsType": "Windows",
+  "StackHciApiVersion": "2026-04-01-preview",
+  "_comment_NetworkInterfaceIds": "任意。この統合手順では使わないため [] のままにする",
+  "NetworkInterfaceIds": [],
+  "_comment_DataDiskIds": "任意。既存の Azure ディスクを対象 VM に対応づける場合のみ ID を指定。不要なら []",
+  "DataDiskIds": []
+}

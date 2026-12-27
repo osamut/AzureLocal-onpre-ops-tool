@@ -266,7 +266,7 @@ function items(T) {
           ["シャットダウン", power(v, "shutdown", "シャットダウン", "Stopping", "Off")], ["電源オフ", power(v, "stop", "電源オフ", "Stopping", "Off")], ["再起動", power(v, "restart", "再起動", "Restarting", "Running")], ["一時停止", power(v, "pause", "一時停止", "Pausing", "Paused")]]
           : [[v.state === "Paused" ? "再開" : "起動", power(v, "start", v.state === "Paused" ? "再開" : "起動", "Starting", "Running")]]),
         SEP, ...others(v.node).map((x) => [`${x} へ${q ? "クイック" : "ライブ"}マイグレーション`, mig(v, x, q)]).filter(() => run || q),
-        SEP, ["設定…", () => vmSettings(v)], ["＋ ディスクを追加…", () => addDisk(v)], SEP, ["削除", () => deleteVM(v), "d"]];
+        SEP, ["設定…", () => vmSettings(v)], ["＋ ディスクを追加…", () => addDisk(v)], SEP, ["Azure Local VM 化… (非公式)", () => hydrateVM(v)], SEP, ["削除", () => deleteVM(v), "d"]];
     }
     case "vol": case "pool": return [["ボリュームを作成…", newVolume], ["今すぐ更新", refresh]];
     case "nodeS": return [];
