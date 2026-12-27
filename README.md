@@ -5,7 +5,7 @@ Azure Local の日常運用は Azure Portal や Azure Cli/PowerShell を使っ�
 本ツールは、WAC やフェールオーバークラスターマネージャー、Hyper-V マネージャーを使わず、管理者の PC から素早く Azure Local クラスターの管理を行うための運用支援ツールで、以下のような特徴があります。
 
 - Go 製の**小さな単一バイナリ**で、exe ファイル 1 つで実行できます。※ 実行後 設定を保持する小さな構成ファイルなども展開します。
-- Web UI を埋め込んでいるため、exe 起動後にコンソールに表示される URL にアクセス、クラスターに接続するだけで利用できます。(ローカルにキャッシュは持ちますが DB はありません)
+- Web UI を埋め込んでいるため、exe を起動するとブラウザーで画面が開き、クラスターに接続するだけで利用できます。(ローカルにキャッシュは持ちますが DB はありません)
 - SDN v2 (SDN コントローラーや SLBMax/Gatewayを仮想マシンベースで実装する SDN)には**設定でオン/オフ**で対応します。
 - DNS サーバーの情報を可視化したり、複数の業務ネットワークを分けている場合などに使えるネットワークメモ機能もあります。
 - 指示をした処理は PowerShell ベースで行われ、操作ログとして残ります。 
@@ -47,7 +47,7 @@ Azure Local の日常運用は Azure Portal や Azure Cli/PowerShell を使っ�
 ```powershell
 go test ./...
 go build -o hvcm.exe .\cmd\hvcm
-.\hvcm.exe                  # 起動時にログへ表示される http://127.0.0.1:8080/?token=... を開く
+.\hvcm.exe                  # ブラウザーで画面が開きます (URL はログにも表示)
 .\hvcm.exe -backend mock    # Hyper-V なしで画面を確認
 ```
 
@@ -64,6 +64,7 @@ go build -o hvcm.exe .\cmd\hvcm
 | `-cluster` | クラスター名 (環境変数 `HVCM_CLUSTER`) |
 | `-remote-host` / `-remote-user` | 踏み台ホストで実行 (`HVCM_REMOTE_HOST` / `HVCM_REMOTE_USER` / `HVCM_REMOTE_PASSWORD`) |
 | `-nc-uri` | Network Controller の URI (環境変数 `HVCM_NC_URI`) |
+| `-no-browser` | 起動後にブラウザーを自動で開かない (Windows では、既定で URL を開きます) |
 | `-config` / `-cache` | 設定ファイル / 一覧キャッシュの保存先 |
 | `-poll` | 更新間隔 (既定 3s) |
 

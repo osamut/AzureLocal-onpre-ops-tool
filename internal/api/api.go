@@ -148,6 +148,13 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			return
 		}
 		if sf := r.Header.Get("Sec-Fetch-Site"); sf == "cross-site" || sf == "same-site" {
+			if returningNavigation(r) {
+				// Opening this page again from our own origin makes the browser send the strict cookie.
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/?signin=done#tab=settings"><a href="/?signin=done#tab=settings">画面に戻る</a>`))
+				return
+			}
 			deny(w, "cross-site request rejected")
 			return
 		}
@@ -168,6 +175,13 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// returningNavigation is a whole-page visit to the top page, as after the Azure sign-in, which comes
+// back on localhost and continues to the address the user was using (for example 127.0.0.1).
+func returningNavigation(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == "/" && r.URL.RawQuery == "" &&
+		r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
 }
 
 // authorize requires the per-process token (cookie or Bearer). Opening /?token=... sets the cookie,

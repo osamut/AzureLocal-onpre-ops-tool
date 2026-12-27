@@ -36,6 +36,7 @@ func main() {
 	allow := flag.String("allow-host", "", "extra Host header names accepted (comma separated), needed when -addr is not loopback")
 	tokenFlag := flag.String("token", os.Getenv("HVCM_TOKEN"), "access token; empty = generate a random one at startup")
 	noAuth := flag.Bool("no-auth", false, "disable token authentication (not recommended)")
+	noBrowser := flag.Bool("no-browser", false, "do not open the browser after starting")
 	flag.Parse()
 	token := *tokenFlag
 	if *noAuth {
@@ -125,7 +126,17 @@ func main() {
 	if h, _, err := net.SplitHostPort(*addr); err != nil || (h != "127.0.0.1" && h != "localhost" && h != "::1") {
 		log.Printf("WARNING: listening on a non-loopback address; the API has no user authentication. Restrict access with a firewall or reverse proxy.")
 	}
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	// listen first, so the browser is only opened when this process really serves the page
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if !*noBrowser {
+		if err := openBrowser(browserURL(*addr, token)); err != nil {
+			log.Printf("could not open the browser: %v", err)
+		}
+	}
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 }
