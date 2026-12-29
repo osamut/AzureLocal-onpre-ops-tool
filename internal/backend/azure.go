@@ -60,7 +60,12 @@ func (p *PowerShell) HostAccess() HostAccess {
 	if host == "" {
 		host = p.remoteHost
 	}
-	return HostAccess{Cluster: strings.TrimSpace(host), User: p.remoteUser, Password: pw}
+	user := p.remoteUser
+	if pw == "" {
+		// a saved user name without its (never saved) password is unusable: connect as the current user
+		user = ""
+	}
+	return HostAccess{Cluster: strings.TrimSpace(host), User: user, Password: pw}
 }
 
 func (m *Mock) AzureDiscover(ctx context.Context) (AzureInfo, error) {

@@ -186,8 +186,10 @@ function Assert-LabReplacementPool($LogicalNetwork, $Configuration, $Source, $Gu
     }
     $size = [math]::Pow(2, 32 - $length)
     $start = [uint64]([math]::Floor($network / $size) * $size)
-    $ip = ConvertTo-LabIpv4Number $Address
     $gateway = ConvertTo-LabIpv4Number $Guest.Routes[0].NextHop
+    # No address yet: Azure allocates it from the pool, and it is checked again after the NIC is created.
+    if (-not $Address) { return }
+    $ip = ConvertTo-LabIpv4Number $Address
     if ($ip -le $start -or $ip -ge $start + $size - 1 -or $gateway -le $start -or
         $gateway -ge $start + $size - 1 -or $ip -eq $gateway) { throw 'Replacement address/gateway is not usable in the selected subnet.' }
     $inPool = $false
@@ -422,7 +424,7 @@ function Invoke-AzureLocalVmNicReplacement {
         PrivateIPAddress = $PrivateIPAddress; BackupPath = $BackupPath; ConnectivityTestHost = $ConnectivityTestHost
         ReuseAttachedNetworkInterface = [bool]$ReuseAttachedNetworkInterface; ConvertDhcpToStatic = [bool]$ConvertDhcpToStatic
         Impact = 'Back up original IPv4 settings before any mutation; create/attach an Azure NIC (or explicitly reuse one already attached); move IPv4/DNS/default route and metrics using PowerShell Direct; disconnect original NIC; verify new-path DNS/TCP443 and any existing Arc connection; confirm then REMOVE ONLY the original unmanaged Hyper-V adapter. Brief network interruption. No VM power operations, Azure resource deletion, automatic rollback or pool changes.'
-        Note = 'Without SourceNetworkAdapterId, execution selects the sole Hyper-V adapter; zero/multiple adapters require an explicit ID. All unmanaged/source suitability checks still apply. Without PrivateIPAddress, reuse the original guest IPv4 exactly; reject it if outside the pool. DHCP requires ConvertDhcpToStatic. Default plan/WhatIf performs no live reads and cannot include discovered settings. BackupPath must be a new protected file in an existing directory.'
+        Note = 'Without SourceNetworkAdapterId, execution selects the sole Hyper-V adapter; zero/multiple adapters require an explicit ID. All unmanaged/source suitability checks still apply. Without PrivateIPAddress, Azure allocates an address from the logical network pool. DHCP requires ConvertDhcpToStatic. Default plan/WhatIf performs no live reads and cannot include discovered settings. BackupPath must be a new protected file in an existing directory.'
     }
     if (-not $Execute) { return $plan }
     if (-not $EnableUnsupportedLabPreview -or -not $AcceptNetworkInterruption) {
@@ -481,7 +483,9 @@ function Invoke-AzureLocalVmNicReplacement {
         $originalGuest = Get-LabNicByMac $guestBefore $sourceMac
         Assert-LabReplacementGuest $originalGuest -Source
         if ($originalGuest.Dhcp -eq 'Enabled' -and -not $ConvertDhcpToStatic) { throw 'Original NIC uses DHCP; explicitly approve -ConvertDhcpToStatic or stop.' }
-        $address = if ($PrivateIPAddress) { $PrivateIPAddress } else { $originalGuest.IPv4[0].IPAddress }
+        # Without -PrivateIPAddress, Azure allocates the next free address of the logical network pool.
+        $allocate = -not $PrivateIPAddress -and -not $ReuseAttachedNetworkInterface
+        $address = if ($PrivateIPAddress) { $PrivateIPAddress } elseif ($allocate) { '' } else { $originalGuest.IPv4[0].IPAddress }
         $state.PrivateIPAddress = $address
         $lnet = Read-LabResource $LogicalNetworkId $script:VmApi $context $Configuration.SubscriptionId
         Assert-LabReplacementPool $lnet $Configuration $source $originalGuest $address
@@ -512,13 +516,36 @@ function Invoke-AzureLocalVmNicReplacement {
             $body = @{
                 location = $Configuration.Location; extendedLocation = @{ name = $Configuration.CustomLocationId; type = 'CustomLocation' }
                 properties = @{ createFromLocal = $false; dnsSettings = @{ dnsServers = @($originalGuest.DnsServers) }
-                    ipConfigurations = @(@{ name = 'ipconfig0'; properties = @{ privateIPAddress = $address; subnet = @{ id = $LogicalNetworkId } } }) }
+                    ipConfigurations = @(@{ name = 'ipconfig0'; properties = @{ subnet = @{ id = $LogicalNetworkId } } }) }
+            }
+            if ($address) { $body.properties.ipConfigurations[0].properties.privateIPAddress = $address
             }
             $state.PotentialResourceIds = @($nicId)
             $response = Invoke-LabArmRequest PUT "$script:Arm${nicId}?api-version=$script:VmApi" $body $context $Configuration.SubscriptionId ([Math]::Min(30, $TimeoutSeconds))
             Assert-Response $response
             $nic = Wait-LabProvisioning $response $nicId $script:VmApi $context $Configuration.SubscriptionId $TimeoutSeconds $PollSeconds
             $state.CreatedResourceIds = @($nicId)
+            # Azure can report Succeeded before the IP address and MAC of the NIC are filled in.
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ($true) {
+                $properties = Get-Field $nic 'properties'
+                $ipConfigurations = @(Get-LabItems $properties 'ipConfigurations')
+                if ($ipConfigurations.Count -gt 0 -and (Get-Field (Get-Field $ipConfigurations[0] 'properties') 'privateIPAddress') -and
+                    (Get-Field $properties 'macAddress')) { break }
+                if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) { throw 'Timeout waiting for Azure to assign the IPv4/MAC of the replacement NIC; original NIC was not changed.' }
+                Wait-LabDelay $PollSeconds
+                $nic = Read-LabResource $nicId $script:VmApi $context $Configuration.SubscriptionId
+            }
+            if ($allocate) {
+                $address = [string](Get-Field (Get-Field @(Get-LabItems (Get-Field $nic 'properties') 'ipConfigurations')[0] 'properties') 'privateIPAddress')
+                if (-not $address) { throw 'Azure did not report an allocated IPv4 for the replacement NIC; original NIC was not changed.' }
+                Assert-LabReplacementPool $lnet $Configuration $source $originalGuest $address
+                if (@($guestBefore | Where-Object { $_.InterfaceGuid -ine $originalGuest.InterfaceGuid } | ForEach-Object { $_.IPv4 } | Where-Object IPAddress -EQ $address).Count -gt 0) {
+                    throw 'Allocated IPv4 already belongs to another guest NIC.'
+                }
+                $state.PrivateIPAddress = $address
+                Write-Warning "Azure allocated IPv4 $address for the replacement NIC."
+            }
             $targetMac = Assert-LabReplacementNic $nic $plan $Configuration $originalGuest $address
             if ($targetMac -eq $sourceMac) { throw 'Azure allocated the original MAC; refusing duplicate adapters.' }
             $state.Stage = 'Attach replacement Azure NIC'

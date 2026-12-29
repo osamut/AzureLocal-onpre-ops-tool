@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,7 +41,8 @@ var (
 	locRe     = regexp.MustCompile(`^[a-z0-9]{2,30}$`)
 	machineRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,53}$`)
 	dnsRe     = regexp.MustCompile(`^[a-zA-Z0-9.-]{1,253}$`)
-	armIDRe   = regexp.MustCompile(`^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[\w.()-]{1,90}/providers/[\w.]+/[\w.]+/[\w.()-]{1,90}$`)
+	// ARM IDs are case-insensitive; some providers (e.g. customLocations) return lower-case segments.
+	armIDRe = regexp.MustCompile(`(?i)^/subscriptions/[0-9a-f-]{36}/resourceGroups/[\w.()-]{1,90}/providers/[\w.]+/[\w.]+/[\w.()-]{1,90}$`)
 )
 
 // Params describe one run. Secrets are never logged or saved.
@@ -58,7 +60,10 @@ type Params struct {
 	ExpectedVMID     string `json:"expectedVmId"`
 	ClusterName      string `json:"clusterName"` // cluster or node DNS name used to reach the VM owner node
 	ReplaceNIC       bool   `json:"replaceNic"`
+	PrivateIP        string `json:"privateIp"` // IPv4 for the Azure NIC; empty = keep the guest's address
 	ConvertDHCP      bool   `json:"convertDhcp"`
+	MoveStorage      bool   `json:"moveStorage"` // live-migrate disks into a storage path before registration
+	CleanFailed      bool   `json:"cleanFailed"` // delete a failed earlier registration before retrying
 	TimeoutSeconds   int    `json:"timeoutSeconds"`
 
 	HostUser      string `json:"hostUser"`
@@ -98,6 +103,11 @@ func (p *Params) Validate() error {
 	if p.ReplaceNIC && p.LogicalNetworkID == "" {
 		return errors.New("NIC の置き換えには論理ネットワークが必要です")
 	}
+	if p.PrivateIP != "" {
+		if a, err := netip.ParseAddr(p.PrivateIP); err != nil || !a.Is4() {
+			return errors.New("IP アドレスは IPv4 の形式で入力してください")
+		}
+	}
 	if n := strings.TrimSpace(p.LocalVMName); n == "" || len(n) > 100 || strings.ContainsAny(n, "\x00\r\n") {
 		return errors.New("VM 名が正しくありません")
 	}
@@ -112,6 +122,9 @@ func (p *Params) Validate() error {
 	}
 	if p.TimeoutSeconds < 60 || p.TimeoutSeconds > 3600 {
 		return errors.New("タイムアウトは 60〜3600 秒で指定してください")
+	}
+	if p.HostUser != "" && p.HostPassword == "" {
+		return errors.New("ホスト ユーザーを指定する場合は、ホスト パスワードも入力してください")
 	}
 	if p.Mode == ModeExecute && (p.GuestUser == "" || p.GuestPassword == "") {
 		return errors.New("実行にはゲスト OS の管理者資格情報が必要です")
@@ -144,7 +157,7 @@ func (p *Params) ConfigJSON() ([]byte, error) {
 		"TenantId": p.TenantID, "SubscriptionId": p.SubscriptionID, "ResourceGroup": p.ResourceGroup,
 		"MachineName": p.MachineName, "Location": p.Location, "ClusterId": p.ClusterID,
 		"CustomLocationId": p.CustomLocationID, "LocalVmName": p.LocalVMName, "OsType": "Windows",
-		"StackHciApiVersion": "2026-04-01-preview", "NetworkInterfaceIds": []string{}, "DataDiskIds": []string{},
+		"StackHciApiVersion": "2026-07-01-preview", "NetworkInterfaceIds": []string{}, "DataDiskIds": []string{},
 	}
 	if p.LogicalNetworkID != "" {
 		m["LogicalNetworkId"] = p.LogicalNetworkID
@@ -195,7 +208,7 @@ func (r PowerShellRunner) Run(ctx context.Context, p Params, out func(string)) e
 		"HVCM_MODE="+p.Mode, "HVCM_CLUSTER="+p.ClusterName, "HVCM_AZ_USER="+p.AzureUser, "HVCM_AZ_TOKEN="+p.AccessToken,
 		"HVCM_HOST_USER="+p.HostUser, "HVCM_HOST_PASS="+p.HostPassword,
 		"HVCM_GUEST_USER="+p.GuestUser, "HVCM_GUEST_PASS="+p.GuestPassword,
-		"HVCM_TIMEOUT="+strconv.Itoa(p.TimeoutSeconds), "HVCM_REPLACE_NIC="+b2s(p.ReplaceNIC), "HVCM_CONVERT_DHCP="+b2s(p.ConvertDHCP))
+		"HVCM_TIMEOUT="+strconv.Itoa(p.TimeoutSeconds), "HVCM_REPLACE_NIC="+b2s(p.ReplaceNIC), "HVCM_CONVERT_DHCP="+b2s(p.ConvertDHCP), "HVCM_PRIVATE_IP="+p.PrivateIP, "HVCM_MOVE_STORAGE="+b2s(p.MoveStorage), "HVCM_CLEAN_FAILED="+b2s(p.CleanFailed))
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {
@@ -294,7 +307,7 @@ func redact(line string, secrets []string) string {
 }
 
 // Start validates p and runs it in the background.
-func (m *Manager) Start(p Params) (string, error) {
+func (m *Manager) Start(p Params, onDone ...func(run Run, tail []string)) (string, error) {
 	if err := p.Validate(); err != nil {
 		return "", err
 	}
@@ -325,17 +338,25 @@ func (m *Manager) Start(p Params) (string, error) {
 		}
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSeconds+600)*time.Second)
+		limit := time.Duration(p.TimeoutSeconds+600) * time.Second
+		if p.MoveStorage {
+			limit += 6 * time.Hour // copying large disks must not be interrupted
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		err := m.Runner.Run(ctx, p, add)
 		m.mu.Lock()
-		defer m.mu.Unlock()
 		run.Finished = time.Now()
 		run.Status = "done"
 		if err != nil {
 			run.Status, run.Error = "failed", redact(err.Error(), secrets)
 		}
 		m.active = ""
+		result, tail := *run, append([]string(nil), run.lines[max(0, len(run.lines)-40):]...)
+		m.mu.Unlock()
+		for _, f := range onDone {
+			f(result, tail)
+		}
 	}()
 	return id, nil
 }

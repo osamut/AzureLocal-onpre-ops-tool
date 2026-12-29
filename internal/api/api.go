@@ -110,6 +110,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/azure", s.azureGet)
 	mux.HandleFunc("POST /api/azure", s.azurePost)
 	mux.HandleFunc("GET /api/azure/resources", s.azureResources)
+	mux.HandleFunc("GET /api/consistency", s.consistencyGet)
+	mux.HandleFunc("GET /api/moc/leftovers", s.mocGet)
+	mux.HandleFunc("POST /api/moc/leftovers/delete", s.mocDelete)
 	mux.HandleFunc("POST /api/hydration/run", s.hydrationRun)
 	mux.HandleFunc("GET /api/hydration/runs/{id}", s.hydrationGet)
 	if s.Static != nil {

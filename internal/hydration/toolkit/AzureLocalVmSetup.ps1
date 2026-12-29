@@ -22,7 +22,7 @@ function Test-LabSetupNicPreflight($Configuration, $Context, $OwnerNodeSession, 
     $guest = Get-LabNicByMac $guests (ConvertTo-LabNicMac $source.MacAddress)
     Assert-LabReplacementGuest $guest -Source
     if ($guest.Dhcp -eq 'Enabled' -and -not $Replacement.ConvertDhcpToStatic) { throw 'Original NIC uses DHCP; explicitly approve -ConvertDhcpToStatic.' }
-    $address = if ($Replacement.PrivateIPAddress) { $Replacement.PrivateIPAddress } else { $guest.IPv4[0].IPAddress }
+    $address = if ($Replacement.PrivateIPAddress) { $Replacement.PrivateIPAddress } elseif ($Replacement.ReuseAttachedNetworkInterface) { $guest.IPv4[0].IPAddress } else { '' }
     $lnet = Read-LabResource $Replacement.LogicalNetworkId $script:VmApi $Context $Configuration.SubscriptionId
     Assert-LabReplacementPool $lnet $Configuration $source $guest $address
 }

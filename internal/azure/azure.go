@@ -452,14 +452,29 @@ type Item struct {
 	Name          string `json:"name"`
 	Location      string `json:"location"`
 	ResourceGroup string `json:"resourceGroup"`
+	// ClusterID: the HCI cluster a custom location belongs to. CustomLocationID: where a logical network is.
+	ClusterID        string `json:"clusterId,omitempty"`
+	CustomLocationID string `json:"customLocationId,omitempty"`
+	// Pools are the VM IP ranges ("start-end") of a logical network.
+	Pools []string `json:"pools,omitempty"`
+	// LogicalNetworkID is the logical network a network interface is connected to.
+	LogicalNetworkID string `json:"logicalNetworkId,omitempty"`
+	extensions       []string
 }
+
+var (
+	errInvalidID = errors.New("invalid resource id")
+	errNotRead   = errors.New("resource could not be read")
+)
 
 // Resources are the registration targets the hydration dialog offers.
 type Resources struct {
-	Clusters        []Item   `json:"clusters"`
-	CustomLocations []Item   `json:"customLocations"`
-	LogicalNetworks []Item   `json:"logicalNetworks"`
-	Warnings        []string `json:"warnings,omitempty"`
+	Clusters        []Item `json:"clusters"`
+	CustomLocations []Item `json:"customLocations"`
+	LogicalNetworks []Item `json:"logicalNetworks"`
+	// NetworkInterfaces name the logical network of Azure-managed VM adapters in the VM list.
+	NetworkInterfaces []Item   `json:"networkInterfaces"`
+	Warnings          []string `json:"warnings,omitempty"`
 }
 
 func rgOf(id string) string {
@@ -504,6 +519,28 @@ func (m *Manager) list(ctx context.Context, tok, sub, provider, api string) ([]I
 				ID       string `json:"id"`
 				Name     string `json:"name"`
 				Location string `json:"location"`
+				Extended struct {
+					Name string `json:"name"`
+				} `json:"extendedLocation"`
+				Properties struct {
+					Extensions []string `json:"clusterExtensionIds"`
+					Subnets    []struct {
+						Properties struct {
+							IPPools []struct {
+								Start string `json:"start"`
+								End   string `json:"end"`
+								Type  string `json:"ipPoolType"`
+							} `json:"ipPools"`
+						} `json:"properties"`
+					} `json:"subnets"`
+					IPConfigurations []struct {
+						Properties struct {
+							Subnet struct {
+								ID string `json:"id"`
+							} `json:"subnet"`
+						} `json:"properties"`
+					} `json:"ipConfigurations"`
+				} `json:"properties"`
 			} `json:"value"`
 			NextLink string `json:"nextLink"`
 		}
@@ -511,7 +548,19 @@ func (m *Manager) list(ctx context.Context, tok, sub, provider, api string) ([]I
 			return nil, err
 		}
 		for _, r := range v.Value {
-			out = append(out, Item{ID: r.ID, Name: r.Name, Location: r.Location, ResourceGroup: rgOf(r.ID)})
+			var pools []string
+			for _, s := range r.Properties.Subnets {
+				for _, p := range s.Properties.IPPools {
+					if !strings.EqualFold(p.Type, "vippool") {
+						pools = append(pools, p.Start+"-"+p.End)
+					}
+				}
+			}
+			lnet := ""
+			if c := r.Properties.IPConfigurations; len(c) > 0 {
+				lnet = c[0].Properties.Subnet.ID
+			}
+			out = append(out, Item{ID: r.ID, Name: r.Name, Location: r.Location, ResourceGroup: rgOf(r.ID), CustomLocationID: r.Extended.Name, Pools: pools, LogicalNetworkID: lnet, extensions: r.Properties.Extensions})
 		}
 		next = v.NextLink
 	}
@@ -531,7 +580,7 @@ func (m *Manager) Resources(ctx context.Context) (Resources, error) {
 	if err != nil {
 		return Resources{}, err
 	}
-	res := Resources{Clusters: []Item{}, CustomLocations: []Item{}, LogicalNetworks: []Item{}}
+	res := Resources{Clusters: []Item{}, CustomLocations: []Item{}, LogicalNetworks: []Item{}, NetworkInterfaces: []Item{}}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	get := func(dst *[]Item, provider, api string) {
@@ -547,11 +596,15 @@ func (m *Manager) Resources(ctx context.Context) (Resources, error) {
 			*dst = items
 		}
 	}
-	wg.Add(3)
+	wg.Add(4)
 	go get(&res.Clusters, "Microsoft.AzureStackHCI/clusters", "2024-04-01")
 	go get(&res.CustomLocations, "Microsoft.ExtendedLocation/customLocations", "2021-08-31-preview")
 	go get(&res.LogicalNetworks, "Microsoft.AzureStackHCI/logicalNetworks", "2024-01-01")
+	go get(&res.NetworkInterfaces, "Microsoft.AzureStackHCI/networkInterfaces", "2024-01-01")
 	wg.Wait()
+	if failed := m.linkClusters(ctx, tok, res.CustomLocations); len(failed) > 0 {
+		res.Warnings = append(res.Warnings, "カスタムの場所のクラスターを確認できません: "+strings.Join(failed, ", "))
+	}
 	return res, nil
 }
 
@@ -559,8 +612,8 @@ func mockResources() Resources {
 	sub := "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-azurelocal-lab/providers/"
 	return Resources{
 		Clusters:        []Item{{ID: sub + "Microsoft.AzureStackHCI/clusters/HV-CLUSTER", Name: "HV-CLUSTER", Location: "japaneast", ResourceGroup: "rg-azurelocal-lab"}},
-		CustomLocations: []Item{{ID: sub + "Microsoft.ExtendedLocation/customLocations/cl-lab", Name: "cl-lab", Location: "japaneast", ResourceGroup: "rg-azurelocal-lab"}},
-		LogicalNetworks: []Item{{ID: sub + "Microsoft.AzureStackHCI/logicalNetworks/lnet-vm", Name: "lnet-vm", Location: "japaneast", ResourceGroup: "rg-azurelocal-lab"}},
+		CustomLocations: []Item{{ID: sub + "Microsoft.ExtendedLocation/customLocations/cl-lab", Name: "cl-lab", Location: "japaneast", ResourceGroup: "rg-azurelocal-lab", ClusterID: sub + "Microsoft.AzureStackHCI/clusters/HV-CLUSTER"}},
+		LogicalNetworks: []Item{{ID: sub + "Microsoft.AzureStackHCI/logicalNetworks/lnet-vm", Name: "lnet-vm", Pools: []string{"10.20.0.100-10.20.0.200"}, Location: "japaneast", ResourceGroup: "rg-azurelocal-lab", CustomLocationID: sub + "Microsoft.ExtendedLocation/customLocations/cl-lab"}},
 	}
 }
 

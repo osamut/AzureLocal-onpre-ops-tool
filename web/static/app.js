@@ -150,15 +150,51 @@ function migrateSelect(vm) {
 
 const refresh = () => api("POST", "/api/refresh").then(() => { toast("更新しています…"); if (typeof loadPerf === "function") loadPerf(); }).catch((e) => toast(e.message, true));
 
+// ISO files of all cluster shared volumes. The volumes are shared, so one list serves every node.
+// The previous result is shown at once while a new search runs.
+let isoCache = null, isoLoading = null;
+function loadISOs(node) {
+  if (!isoLoading) isoLoading = api("GET", `/api/hosts/${encodeURIComponent(node)}/files?all=1`)
+    .then((r) => (isoCache = r.entries)).finally(() => { isoLoading = null; });
+  return isoLoading;
+}
+
 // Server-side file browser: lists folders and ISO files under C:\ClusterStorage on the node.
 function pickFile(node, onPick) {
   if (!node) { toast("先にノードを選択してください", true); return; }
   const list = h("div", { class: "filelist" }, "読み込み中…");
   const pathEl = h("div", { class: "filepath" });
-  const dlg = h("dialog", {}, h("form", { method: "dialog", class: "cfg" }, h("h3", {}, "ISO ファイルの選択"), pathEl, list,
-    h("div", { class: "row" }, h("button", { type: "submit" }, "閉じる"))));
+  const filter = h("input", { type: "text", placeholder: "名前で絞り込み" });
+  const size = (e) => h("span", { class: "fsize" }, ` ${(e.sizeMB / 1024).toFixed(1)} GB`);
+  const pick = (full) => { onPick(full); dlg.close(); };
+  let folders = false;
+  // all ISO files in one list; folder browsing stays available
+  const showAll = () => {
+    folders = false;
+    filter.hidden = false;
+    const word = filter.value.trim().toLowerCase();
+    pathEl.textContent = "すべての共有ボリュームの ISO" + (isoLoading ? "（最新の一覧を確認中…）" : "");
+    if (!isoCache) { list.replaceChildren(h("div", { class: "empty" }, "ISO を検索中…")); return; }
+    const rows = isoCache.filter((e) => e.name.toLowerCase().includes(word)).map((e) =>
+      h("div", { class: "fitem file", title: e.name, onclick: () => pick(e.name) }, "💿 " + e.name.split("\\").pop(), size(e),
+        h("div", { class: "fsize" }, e.name.replace("C:\\ClusterStorage\\", ""))));
+    list.replaceChildren(...(rows.length ? rows : [h("div", { class: "empty" }, "ISO ファイルが見つかりません")]));
+  };
+  const search = () => {
+    const done = loadISOs(node);
+    showAll();
+    done.then(() => { if (!folders && dlg.isConnected) showAll(); })
+      .catch((e) => { if (!folders && dlg.isConnected) { pathEl.textContent = "検索できませんでした: " + friendlyErr(e.message); if (!isoCache) list.replaceChildren(); } });
+  };
+  filter.addEventListener("input", showAll);
+  filter.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+  const dlg = h("dialog", {}, h("form", { method: "dialog", class: "cfg" }, h("h3", {}, "ISO ファイルの選択"), pathEl, filter, list,
+    h("div", { class: "row" }, h("button", { type: "button", onclick: search }, "再検索"),
+      h("button", { type: "button", onclick: () => load("") }, "フォルダーから選ぶ"), h("button", { type: "submit" }, "閉じる"))));
   dlg.addEventListener("close", () => dlg.remove());
   const load = async (dir) => {
+    folders = true;
+    filter.hidden = true;
     list.replaceChildren("読み込み中…");
     try {
       const l = await api("GET", `/api/hosts/${encodeURIComponent(node)}/files?path=${encodeURIComponent(dir || "")}`);
@@ -168,7 +204,7 @@ function pickFile(node, onPick) {
       for (const e of l.entries) {
         const full = l.path + "\\" + e.name;
         rows.push(e.dir ? h("div", { class: "fitem dir", onclick: () => load(full) }, "📁 " + e.name)
-          : h("div", { class: "fitem file", onclick: () => { onPick(full); dlg.close(); } }, "💿 " + e.name, h("span", { class: "fsize" }, ` ${(e.sizeMB / 1024).toFixed(1)} GB`)));
+          : h("div", { class: "fitem file", onclick: () => pick(full) }, "💿 " + e.name, size(e)));
       }
       if (!l.entries.length) rows.push(h("div", { class: "empty" }, "フォルダーまたは ISO ファイルがありません"));
       list.replaceChildren(...rows);
@@ -176,10 +212,10 @@ function pickFile(node, onPick) {
   };
   document.body.append(dlg);
   dlg.showModal();
-  load("");
+  search();
 }
 
-function formDialog(title, fields, onSubmit, okLabel) {
+function formDialog(title, fields, onSubmit, okLabel, waitForResult) {
   const form = h("form", { method: "dialog", class: "cfg" + (fields.some((f) => f.section) ? " two" : "") }, h("h3", {}, title));
   const inputs = {};
   for (const f of fields) {
@@ -198,18 +234,30 @@ function formDialog(title, fields, onSubmit, okLabel) {
     if (f.section) form.append(h("h4", { class: "fsec" }, f.section));
     form.append(h("label", { class: (f.wide ? "wide " : "") + (f.type === "checkbox" ? "chk" : "") }, f.label + (f.required ? " *" : ""), el, f.browse ? h("button", { type: "button", class: "browse", onclick: () => pickFile(inputs.node && inputs.node.value, (p) => { el.value = p; }) }, "参照…") : null));
   }
+  if (fields.some((f) => f.browse) && inputs.node && inputs.node.value) loadISOs(inputs.node.value).catch(() => {});
   for (const f of fields) if (f.onchangeOf) inputs[f.onchangeOf].addEventListener("change", () => f.onParent(inputs[f.key], inputs[f.onchangeOf]));
   for (const f of fields) if (f.onchangeOf) f.onParent(inputs[f.key], inputs[f.onchangeOf]);
   const dlg = h("dialog", {}, form);
   const ok = h("button", { type: "submit", value: "ok" }, okLabel || "作成");
-  form.append(h("div", { class: "row" }, h("button", { type: "button", onclick: () => dlg.close() }, "キャンセル"), ok));
+  const errorLine = h("div", { class: "formerr", role: "alert" });
+  form.append(errorLine, h("div", { class: "row" }, h("button", { type: "button", onclick: () => dlg.close() }, "キャンセル"), ok));
   form.addEventListener("submit", (e) => {
     const v = {};
     for (const f of fields) {
       const el = inputs[f.key];
       v[f.key] = f.type === "checkbox" ? el.checked : f.type === "multiselect" ? [...el.selectedOptions].map((o) => o.value) : f.type === "number" ? (el.value === "" ? null : Number(el.value)) : f.type === "textarea" ? el.value : el.value.trim();
     }
-    try { onSubmit(v); } catch (err) { e.preventDefault(); toast(err.message, true); }
+    const fail = (err) => { errorLine.textContent = "⚠ " + err.message; errorLine.scrollIntoView({ block: "nearest" }); };
+    // A thrown error keeps the dialog open. With waitForResult it also stays open until the promise succeeds.
+    try {
+      const result = onSubmit(v);
+      if (waitForResult && result) {
+        e.preventDefault();
+        ok.disabled = true;
+        errorLine.textContent = "";
+        result.then(() => dlg.close(), (err) => { ok.disabled = false; fail(err); });
+      }
+    } catch (err) { e.preventDefault(); fail(err); }
   });
   dlg.addEventListener("close", () => dlg.remove());
   document.body.append(dlg);
@@ -469,7 +517,7 @@ function startPoll() {
 
 function showTab(t) {
   if (!window.hashForce && ((t === "sdn" && !sdnOn) || (t === "dns" && !dnsOn))) t = homeTabId();
-  const inCluster = CLUSTER_PAGES.includes(t) || (uiMode === "tree" && ["storage", "network", "sdn", "oplog", "roles", "dns"].includes(t));
+  const inCluster = CLUSTER_PAGES.includes(t) || (uiMode === "tree" && ["storage", "network", "sdn", "oplog", "roles", "dns", "consistency"].includes(t));
   document.body.dataset.page = inCluster ? "cluster" : t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === t));
   document.querySelectorAll("#tabs2 button").forEach((b) => b.classList.toggle("active", b.dataset.tab === (inCluster ? "cluster" : t)));

@@ -71,8 +71,8 @@ type Config struct {
 	NCUser     string `json:"ncUser"`     // optional DOMAIN\user for the Network Controller REST/cmdlet calls (empty = executing identity)
 	// NCPassword is input-only: Config() never fills it, so it is neither returned nor saved.
 	NCPassword string `json:"ncPassword,omitempty"`
-	DNS        bool   `json:"dns"`        // read DNS information from DNSServer
-	DNSServer  string `json:"dnsServer"`  // DNS server host name (used only when DNS is on)
+	DNS        bool   `json:"dns"`       // read DNS information from DNSServer
+	DNSServer  string `json:"dnsServer"` // DNS server host name (used only when DNS is on)
 }
 
 // Configurable is implemented by backends whose connection can be changed at runtime.

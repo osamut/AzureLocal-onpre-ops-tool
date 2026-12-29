@@ -30,15 +30,15 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("default timeout %d", p.TimeoutSeconds)
 	}
 	bad := map[string]func(*Params){
-		"mode":      func(p *Params) { p.Mode = "x" },
-		"tenant":    func(p *Params) { p.TenantID = "t" },
-		"machine":   func(p *Params) { p.MachineName = "a b;calc" },
+		"mode":       func(p *Params) { p.Mode = "x" },
+		"tenant":     func(p *Params) { p.TenantID = "t" },
+		"machine":    func(p *Params) { p.MachineName = "a b;calc" },
 		"cluster id": func(p *Params) { p.ClusterID = "/subscriptions/x" },
-		"dns":       func(p *Params) { p.ClusterName = "a;b" },
-		"nic no ln": func(p *Params) { p.LogicalNetworkID = "" },
-		"guest":     func(p *Params) { p.GuestPassword = "" },
-		"token":     func(p *Params) { p.AccessToken = "" },
-		"vm name":   func(p *Params) { p.LocalVMName = "a\nb" },
+		"dns":        func(p *Params) { p.ClusterName = "a;b" },
+		"nic no ln":  func(p *Params) { p.LogicalNetworkID = "" },
+		"guest":      func(p *Params) { p.GuestPassword = "" },
+		"token":      func(p *Params) { p.AccessToken = "" },
+		"vm name":    func(p *Params) { p.LocalVMName = "a\nb" },
 	}
 	for name, mut := range bad {
 		q := valid()
@@ -51,6 +51,22 @@ func TestValidate(t *testing.T) {
 	q.Mode, q.GuestUser, q.GuestPassword = ModePlan, "", ""
 	if err := q.Validate(); err != nil {
 		t.Errorf("plan without guest credential: %v", err)
+	}
+}
+
+func TestValidateAcceptsLowerCaseARMID(t *testing.T) {
+	p := valid()
+	p.CustomLocationID = "/subscriptions/22222222-2222-2222-2222-222222222222/resourcegroups/rg1/providers/microsoft.extendedlocation/customlocations/cl1"
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateHostUserNeedsPassword(t *testing.T) {
+	p := valid()
+	p.HostUser, p.HostPassword = `LAB\admin`, ""
+	if p.Validate() == nil {
+		t.Fatal("expected error for a host user without password")
 	}
 }
 
@@ -67,13 +83,13 @@ func TestConfigJSONHasNoSecrets(t *testing.T) {
 		}
 	}
 	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil || m["OsType"] != "Windows" || m["StackHciApiVersion"] != "2026-04-01-preview" {
+	if err := json.Unmarshal(b, &m); err != nil || m["OsType"] != "Windows" || m["StackHciApiVersion"] != "2026-07-01-preview" {
 		t.Fatalf("%v %v", m, err)
 	}
 }
 
 func TestEmbeddedToolkit(t *testing.T) {
-	for _, f := range []string{"toolkit/hvcm-runner.ps1", "toolkit/Invoke-AzureLocalVmSetup.ps1", "toolkit/AzureLocalVmRegistration.psm1"} {
+	for _, f := range []string{"toolkit/hvcm-runner.ps1", "toolkit/hvcm-storage.ps1", "toolkit/Invoke-AzureLocalVmSetup.ps1", "toolkit/AzureLocalVmRegistration.psm1"} {
 		if _, err := toolkitFS.ReadFile(f); err != nil {
 			t.Errorf("%s: %v", f, err)
 		}

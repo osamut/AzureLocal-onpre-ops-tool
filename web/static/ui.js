@@ -1,5 +1,5 @@
 /* 表示モード (階層ビュー / シンプル / ツリーメニュー) の切り替え。内部の動作 (API・バックエンド) は共通。 */
-const UI_TABS = [["cluster", "クラスター管理"], ["storage", "ストレージ"], ["network", "ネットワーク (ATC / HUD)"], ["dns", "DNS"], ["sdn", "SDN"], ["settings", "接続設定"], ["oplog", "操作ログ"]];
+const UI_TABS = [["cluster", "クラスター管理"], ["storage", "ストレージ"], ["network", "ネットワーク (ATC / HUD)"], ["dns", "DNS"], ["sdn", "SDN"], ["settings", "接続設定"], ["consistency", "整合性チェック"], ["oplog", "操作ログ"]];
 const UI_NAMES = ["hier", "simple", "tree"];
 
 function setUI(mode, keepTab) {

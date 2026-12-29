@@ -8,13 +8,13 @@ import (
 )
 
 type Node struct {
-	Name       string  `json:"name"`
-	State      string  `json:"state"`
+	Name  string `json:"name"`
+	State string `json:"state"`
 	// DrainStatus is the cluster drain state: NotInitiated, InProgress, Completed or Failed.
-	DrainStatus string `json:"drainStatus,omitempty"`
-	CPUPercent float64 `json:"cpuPercent"`
-	MemTotalGB float64 `json:"memTotalGB"`
-	MemUsedGB  float64 `json:"memUsedGB"`
+	DrainStatus string  `json:"drainStatus,omitempty"`
+	CPUPercent  float64 `json:"cpuPercent"`
+	MemTotalGB  float64 `json:"memTotalGB"`
+	MemUsedGB   float64 `json:"memUsedGB"`
 }
 
 type VM struct {
@@ -147,6 +147,7 @@ type Backend interface {
 	SetVMSettings(ctx context.Context, vmID string, v VMSettings) error
 	NetAdapters(ctx context.Context, node string) ([]NetAdapter, error)
 	BrowseFiles(ctx context.Context, node, dir string) (Listing, error)
+	FindISOs(ctx context.Context, node string) ([]FileEntry, error)
 	CreateVSwitch(ctx context.Context, spec VSwitchSpec) error
 	DeleteVSwitch(ctx context.Context, node, name string) error
 

@@ -141,6 +141,18 @@ func (s *Server) vmPerf(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("all") == "1" {
+		isos, err := s.Svc.B.FindISOs(r.Context(), r.PathValue("node"))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if isos == nil {
+			isos = []backend.FileEntry{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"entries": isos})
+		return
+	}
 	l, err := s.Svc.B.BrowseFiles(r.Context(), r.PathValue("node"), r.URL.Query().Get("path"))
 	if err != nil {
 		writeErr(w, err)

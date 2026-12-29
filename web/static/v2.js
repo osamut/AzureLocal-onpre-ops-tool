@@ -34,9 +34,32 @@ function pushHist(nodes) {
 
 const vmVlan = (v) => (perf[v.id]?.nics || []).map((n) => +n.vlan || 0).find((x) => x > 0) || 0;
 const vmIP = (v) => (perf[v.id]?.nics || []).map((n) => n.ips).filter(Boolean).join(", ");
+// Azure NIC name → logical network name. Available only while signed in to Azure.
+let azLnets = {}, azLnetsAt = 0;
+// Azure Local names the Hyper-V adapter "<Azure NIC>-<subscription>-<resource group>-<hash>".
+function azureLnet(n) {
+  const m = /^(.+)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(.+)-[0-9a-f]{8}$/i.exec(n.name || "");
+  return m ? azLnets[(m[2] + "/" + m[1]).toLowerCase()] : "";
+}
+async function loadAzureLnets() {
+  if (Date.now() - azLnetsAt < 60000) return;
+  azLnetsAt = Date.now();
+  try {
+    if (!(await api("GET", "/api/azure")).signedIn) return;
+    const res = await api("GET", "/api/azure/resources");
+    azLnets = Object.fromEntries((res.networkInterfaces || []).filter((x) => x.logicalNetworkId)
+      .map((x) => [(x.resourceGroup + "/" + x.name).toLowerCase(), x.logicalNetworkId.split("/").pop()]));
+  } catch (e) { /* keep the generic label */ }
+}
 /* VM → connected network (NC で判定済みの network/kind を優先、なければ VLAN / vSwitch) */
 function nicNet(n) {
   if (n.network) return { key: n.network, label: n.network + (n.kind === "overlay" && n.subnet ? " / " + n.subnet.split(" (")[0] : ""), kind: n.kind };
+  if (n.azureManaged) {
+    const tag = +n.vlan > 0 ? "VLAN " + n.vlan : "タグなし", lnet = azureLnet(n);
+    const label = lnet ? "論理ネットワーク " + lnet + " (" + tag + ")"
+      : (+n.vlan > 0 ? "VLAN " + n.vlan : "vSwitch " + (n.switch || "-") + " (タグなし)") + "・Azure 管理";
+    return { key: label, label, kind: +n.vlan > 0 ? "vlan" : "plain" };
+  }
   if (+n.vlan > 0) return { key: "VLAN " + n.vlan, label: "VLAN " + n.vlan, kind: "vlan" };
   if (n.sdn) return { key: "SDN (未判定)", label: "SDN (未判定)", kind: "overlay" };
   if (n.switch) return { key: "vSwitch " + n.switch + " (タグなし)", label: "vSwitch " + n.switch + " (タグなし)", kind: "plain" };
@@ -235,6 +258,7 @@ async function loadPerf() {
   try {
     const d = await api("GET", "/api/vmperf");
     perf = Object.fromEntries(d.map((v) => [v.id, v]));
+    if (d.some((v) => (v.nics || []).some((n) => n.azureManaged))) loadAzureLnets();
     if (typeof redrawSDN === "function") redrawSDN();
     if (PERF_PAGES.has(curTab) && !menu.open) redrawLater();
   } catch (e) { /* tiles simply show no perf */ }

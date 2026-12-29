@@ -166,9 +166,14 @@ func (s *Server) hydrationRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.LocalVMName, p.ExpectedVMID = vm.Name, vm.ID
+	// An Azure Local VM must use an Azure-managed NIC, which always has a static address.
+	p.ReplaceNIC, p.ConvertDHCP = true, true
 	cfg := s.Az.Config()
 	p.TenantID, p.SubscriptionID = cfg.Tenant, cfg.Subscription
-	p.ResourceGroup, p.Location = cfg.ResourceGroup, cfg.Location
+	p.Location = cfg.Location
+	if p.ResourceGroup == "" {
+		p.ResourceGroup = cfg.ResourceGroup
+	}
 	if h, ok := s.Svc.B.(backend.AzureHost); ok {
 		a := h.HostAccess()
 		p.ClusterName = a.Cluster
@@ -182,8 +187,21 @@ func (s *Server) hydrationRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.AccessToken, p.AzureUser = tok, user
-	id, err := s.Hyd.Start(p)
+	record := func(op, result, detail string) {
+		if s.OpLog != nil {
+			s.OpLog.Add(backend.OpRecord{Time: time.Now(), Operator: osUser, Client: r.RemoteAddr, Result: result, Error: detail, Op: op})
+		}
+	}
+	target := fmt.Sprintf("%s → %s / モード %s", vm.Name, p.MachineName, p.Mode)
+	id, err := s.Hyd.Start(p, func(run hydration.Run, tail []string) {
+		if run.Status == "done" {
+			record("VM ハイドレーション (非公式ツール) 終了: "+target, "ok", "")
+			return
+		}
+		record("VM ハイドレーション (非公式ツール) 失敗: "+target, "error", backend.RedactText(run.Error+"\n"+strings.Join(tail, "\n")))
+	})
 	if err != nil {
+		record("VM ハイドレーション (非公式ツール) 開始できず: "+target, "error", err.Error())
 		if err == hydration.ErrBusy {
 			err = fmt.Errorf("%w: %v", backend.ErrConflict, err)
 		} else {
@@ -192,10 +210,7 @@ func (s *Server) hydrationRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if s.OpLog != nil {
-		s.OpLog.Add(backend.OpRecord{Time: time.Now(), Operator: osUser, Client: r.RemoteAddr, Result: "ok",
-			Op: fmt.Sprintf("VM ハイドレーション (非公式ツール) 開始: %s → %s / モード %s", vm.Name, p.MachineName, p.Mode)})
-	}
+	record("VM ハイドレーション (非公式ツール) 開始: "+target, "ok", "")
 	writeJSON(w, http.StatusAccepted, map[string]string{"runId": id})
 }
 

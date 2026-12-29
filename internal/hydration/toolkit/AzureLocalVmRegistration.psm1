@@ -251,7 +251,9 @@ function Invoke-LabArmRequest {
     if ($Method -eq 'PATCH' -and ([string]::IsNullOrWhiteSpace($IfMatch) -or $IfMatch -eq '*')) {
         throw 'PATCH requires the current resource ETag; unconditional updates are refused.'
     }
-    $access = Get-AzAccessToken -ResourceUrl "$script:Arm/" -TenantId $Context.Tenant.Id -DefaultProfile $Context -AsSecureString -ErrorAction Stop
+    # No -ResourceUrl: a context created from an access token (as hvcm does) cannot return a token by URL.
+    # The default resource is Azure Resource Manager, and the context is already checked to be AzureCloud.
+    $access = Get-AzAccessToken -TenantId $Context.Tenant.Id -DefaultProfile $Context -AsSecureString -ErrorAction Stop
     if ($access.Token -isnot [securestring] -or $access.TenantId -ine $Context.Tenant.Id) { throw 'Unexpected access token type or tenant.' }
     if ($PSVersionTable.PSVersion -lt [version]'7.4') {
         $response = Invoke-LabWindowsHttpRequest $Method $Uri $Body $access.Token $TimeoutSeconds $IfMatch

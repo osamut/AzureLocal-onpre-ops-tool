@@ -23,7 +23,9 @@ type VMNic struct {
 
 	SDNBy     string `json:"sdnBy,omitempty"` // evidence for SDN: port profile and/or IP in an NC subnet
 	ProfileID string `json:"profileId,omitempty"`
-	SDN       bool   `json:"sdn"` // port profile from Network Controller is applied (traffic controlled via NC/VFP)
+	// AzureManaged: the adapter was created by Azure Local (MOC). This does not imply SDN.
+	AzureManaged bool `json:"azureManaged,omitempty"`
+	SDN          bool `json:"sdn"` // port profile from Network Controller is applied (traffic controlled via NC/VFP)
 
 	// Filled from Network Controller data by EnrichNetworks.
 	Network string `json:"network,omitempty"` // virtual / logical network name
@@ -64,8 +66,8 @@ try{$v=Get-VHD -Path $p -ErrorAction Stop;$sz=[math]::Round($v.Size/1GB,1);$us=[
 $k=& $norm $p;$d=$io[$k]
 [pscustomobject]@{path=$p;sizeGB=$sz;usedGB=$us;type=$ty;readBps=$(if($d){[double]$d.r}else{0.0});writeBps=$(if($d){[double]$d.w}else{0.0})}})
 $nics=@(Get-VMNetworkAdapter -VM $vm -ErrorAction SilentlyContinue | ForEach-Object {$n=$_;$vl=0;try{$vi=Get-VMNetworkAdapterVlan -VMNetworkAdapter $n -ErrorAction Stop;if($vi.AccessVlanId){$vl=[int]$vi.AccessVlanId}}catch{}
-$sdn=$false;try{$pf=Get-VMSwitchExtensionPortFeature -VMNetworkAdapter $n -FeatureId 9940cd46-8b06-43bb-b9d5-93d50381fd56 -ErrorAction Stop;if($pf -and $pf.SettingData.ProfileId){$sdn=$true;$prof="$($pf.SettingData.ProfileId)"}}catch{}
-[pscustomobject]@{name=$n.Name;switch="$($n.SwitchName)";sdn=$sdn;profileId=$(if($sdn){$prof}else{""});sdnBy=$(if($sdn){"ポートプロファイル (ProfileId $prof)"}else{""});vlan=$vl;mac="$($n.MacAddress)";ips=(@($n.IPAddresses | Where-Object {$_ -match '^\d+\.\d+\.\d+\.\d+$'}) -join ', ')}})
+$sdn=$false;$prof="";$az=$n.Name -match '-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-.+-[0-9a-f]{8}$';try{$pf=Get-VMSwitchExtensionPortFeature -VMNetworkAdapter $n -FeatureId 9940cd46-8b06-43bb-b9d5-93d50381fd56 -ErrorAction Stop;if($pf){$d=$pf.SettingData;if($d.ProfileName -eq 'moc'){$az=$true};if(@(1,6) -contains [int]$d.ProfileData){$sdn=$true;$id="$($d.ProfileId)";if($id.Trim('{}') -ne [guid]::Empty.ToString()){$prof=$id}}}}catch{}
+[pscustomobject]@{name=$n.Name;switch="$($n.SwitchName)";sdn=$sdn;azureManaged=[bool]$az;profileId=$prof;sdnBy=$(if($sdn){"ポートプロファイル (VFP 有効)"}else{""});vlan=$vl;mac="$($n.MacAddress)";ips=(@($n.IPAddresses | Where-Object {$_ -match '^\d+\.\d+\.\d+\.\d+$'}) -join ', ')}})
 [pscustomobject]@{id="$($vm.Id)";name=$vm.Name;node=$env:COMPUTERNAME;state="$($vm.State)";cpuCount=[int]$vm.ProcessorCount;cpuPercent=[double]$vm.CPUUsage;dynamicMemory=[bool]$vm.DynamicMemoryEnabled;
 memStartupMB=[int64]($vm.MemoryStartup/1MB);memAssignedMB=[int64]($vm.MemoryAssigned/1MB);memDemandMB=[int64]($vm.MemoryDemand/1MB);uptimeSec=[int64]$vm.Uptime.TotalSeconds;disks=$disks;nics=$nics}}
 } | Select-Object id,name,node,state,cpuCount,cpuPercent,dynamicMemory,memStartupMB,memAssignedMB,memDemandMB,uptimeSec,disks,nics)}
