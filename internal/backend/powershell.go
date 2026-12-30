@@ -227,9 +227,9 @@ const psClusterVMs = psUpNodes + `$cg=@(Get-ClusterGroup @cp | Where-Object {$_.
 const psNodes = psUpNodes + `$cn=@(Get-ClusterNode @cp);
 $m=@{};if($nodes.Count){Invoke-Command -ComputerName $nodes -ScriptBlock{
 $os=Get-CimInstance Win32_OperatingSystem;
-[pscustomobject]@{n=$env:COMPUTERNAME;cpu=[double](Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;t=$os.TotalVisibleMemorySize/1MB;f=$os.FreePhysicalMemory/1MB}
+[pscustomobject]@{n=$env:COMPUTERNAME;cpu=[double](Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;t=$os.TotalVisibleMemorySize/1MB;f=$os.FreePhysicalMemory/1MB;cfg=$(try{$h=Get-VMHost -ErrorAction Stop;` + psHostObject + `}catch{$null})}
 } | ForEach-Object {$m[$_.n]=$_}}
-$cn | ForEach-Object {$x=$m[$_.Name];[pscustomobject]@{name=$_.Name;state="$($_.State)";drainStatus="$($_.DrainStatus)";cpuPercent=[double]$x.cpu;memTotalGB=[math]::Round([double]$x.t,1);memUsedGB=[math]::Round([double]($x.t-$x.f),1)}}` + jsonTail
+$cn | ForEach-Object {$x=$m[$_.Name];[pscustomobject]@{name=$_.Name;state="$($_.State)";drainStatus="$($_.DrainStatus)";cpuPercent=[double]$x.cpu;memTotalGB=[math]::Round([double]$x.t,1);memUsedGB=[math]::Round([double]($x.t-$x.f),1);cfg=$x.cfg}}` + jsonTail
 
 const psVMs = psClusterVMs + `
 $out=@();if($nodes.Count -and $cvm.Count){$out+=@(Invoke-Command -ComputerName $nodes -ScriptBlock{

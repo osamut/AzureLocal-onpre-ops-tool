@@ -26,10 +26,7 @@
 <main>
   <nav id="tabs">
     <div class="nbrand"><span class="nlogo">⬢</span><div><b>Azure Local</b><small class="js-cname"></small></div></div>    <button data-tab="home" class="top active"><span class="ni">🏠</span>ホーム</button>
-    <div class="grp"><div class="gh">ホスト</div>
-      <button data-tab="hosts"><span class="ni">🖧</span>ホスト一覧</button></div>
     <div class="grp"><div class="gh">クラスター運用</div>
-      <button data-tab="maint"><span class="ni">🛠</span>ノードのメンテナンス</button>
       <button data-tab="csv"><span class="ni">🗄</span>CSV の状態と所有ノード</button>
       <button data-tab="storage"><span class="ni">💽</span>ストレージ</button>
       <button data-tab="network"><span class="ni">🔌</span>ネットワーク (ATC / HUD)</button>
@@ -66,14 +63,6 @@
     <section id="tab-home" class="pg" hidden><div class="cnamebar">🖧 クラスター: <b class="js-cname"></b></div><div id="home-body"><div class="empty ld"><i class="spin"></i>読み込み中…</div></div>
       <div class="v3head"><h2>仮想マシン</h2><button class="tbtn js-newvm">＋ 仮想マシンを作成</button><select class="vm-group" title="グループ化"><option value="none">グループなし</option><option value="net">ネットワーク別</option></select><input id="vm-q" type="search" placeholder="名前・ノード・IP で絞り込み"><span id="vm-cnt" class="legend"></span></div>
       <div id="vms-body"></div>
-    </section>
-    <section id="tab-hosts" class="pg" hidden>
-      <div class="v3head"><h2>ホスト一覧</h2><span class="legend">クラスターを構成する物理サーバー。各ホストの設定 (Live Migration・パス・NUMA など) はここから開きます。</span></div>
-      <div id="hosts-body"></div>
-    </section>
-    <section id="tab-maint" class="pg" hidden>
-      <div class="v3head"><h2>ノードのメンテナンス</h2><span class="legend">「一時停止 (ドレイン)」でホスト上の VM を他のノードへ退避してから保守します。保守後は「再開」でフェイルバックします。</span></div>
-      <div id="maint-body"></div>
     </section>
     <section id="tab-csv" class="pg" hidden>
       <div class="v3head"><h2>CSV の状態と所有ノード</h2><span class="legend">クラスター共有ボリュームの状態。所有ノードを移動できます。ボリュームの作成は「ストレージ」タブで行います。</span></div>

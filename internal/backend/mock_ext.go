@@ -26,6 +26,47 @@ func (m *Mock) CreateVolume(_ context.Context, v VolumeSpec) error {
 	return nil
 }
 
+func (m *Mock) ResizeVolume(_ context.Context, name string, sizeGB int64) error {
+	if err := ValidateResize(name, sizeGB); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, c := range m.csvs {
+		if strings.EqualFold(c.Name, name) || strings.HasSuffix(strings.ToLower(c.Path), `\`+strings.ToLower(name)) {
+			if float64(sizeGB) < c.SizeGB {
+				return fmt.Errorf("volume %q cannot be made smaller: %w", name, ErrConflict)
+			}
+			m.csvs[i].FreeGB += float64(sizeGB) - c.SizeGB
+			m.csvs[i].SizeGB = float64(sizeGB)
+			return nil
+		}
+	}
+	return fmt.Errorf("volume %q: %w", name, ErrNotFound)
+}
+
+func (m *Mock) DeleteVolume(_ context.Context, name string, deleteData bool) error {
+	if err := ValidateVolumeTarget(name); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, c := range m.csvs {
+		if strings.EqualFold(c.Name, name) || strings.HasSuffix(strings.ToLower(c.Path), `\`+strings.ToLower(name)) {
+			if !deleteData && c.FreeGB < c.SizeGB {
+				return fmt.Errorf("volume %q still has files: %w", name, ErrConflict)
+			}
+			m.csvs = append(m.csvs[:i:i], m.csvs[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("volume %q: %w", name, ErrNotFound)
+}
+
+func (m *Mock) MaintainStorage(_ context.Context, action, name string) error {
+	return ValidateMaintenance(action, name)
+}
+
 func (m *Mock) NodeAction(_ context.Context, node, action string) error {
 	if err := validNodeAction(action); err != nil {
 		return err

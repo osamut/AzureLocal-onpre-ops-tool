@@ -193,6 +193,17 @@ func (s *Service) metaLocked() Event {
 	return Event{Section: MetaSection, Data: d}
 }
 
+// Live returns the last published data of a section, or nil while it is only the copy from the
+// persistent cache. It never calls the backend.
+func (s *Service) Live(section string) json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stale {
+		return nil
+	}
+	return s.last[section]
+}
+
 // Reset prepares for changed connection settings. Published data is kept (shown as stale) when key
 // is unchanged, so a reconnect to the same cluster fills the lists instantly; otherwise it is dropped.
 func (s *Service) Reset(key string) {

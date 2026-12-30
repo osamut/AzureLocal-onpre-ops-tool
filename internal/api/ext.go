@@ -30,6 +30,59 @@ func (s *Server) volumeCreate(w http.ResponseWriter, r *http.Request) {
 	s.submitSecs(w, r, "create volume "+v.Name, func(ctx context.Context) error { return s.Svc.B.CreateVolume(ctx, v) }, service.SecCSVs, service.SecTopo)
 }
 
+func (s *Server) volumeResize(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name   string `json:"name"`
+		SizeGB int64  `json:"sizeGB"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if err := backend.ValidateResize(in.Name, in.SizeGB); err != nil {
+		writeErr(w, err)
+		return
+	}
+	s.submitSecs(w, r, fmt.Sprintf("resize volume %s to %d GB", in.Name, in.SizeGB), func(ctx context.Context) error { return s.Svc.B.ResizeVolume(ctx, in.Name, in.SizeGB) }, service.SecCSVs, service.SecTopo)
+}
+
+func (s *Server) volumeDelete(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name       string `json:"name"`
+		Confirm    string `json:"confirm"`
+		DeleteData bool   `json:"deleteData"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if err := backend.ValidateVolumeTarget(in.Name); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if in.Confirm != in.Name {
+		writeErr(w, fmt.Errorf("type the volume name to confirm: %w", backend.ErrConflict))
+		return
+	}
+	s.submitSecs(w, r, fmt.Sprintf("delete volume %s (delete files: %t)", in.Name, in.DeleteData), func(ctx context.Context) error { return s.Svc.B.DeleteVolume(ctx, in.Name, in.DeleteData) }, service.SecCSVs, service.SecTopo)
+}
+
+func (s *Server) storageMaintain(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Action string `json:"action"`
+		Name   string `json:"name"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if err := backend.ValidateMaintenance(in.Action, in.Name); err != nil {
+		writeErr(w, err)
+		return
+	}
+	s.submitSecs(w, r, "storage "+in.Action+" "+in.Name, func(ctx context.Context) error { return s.Svc.B.MaintainStorage(ctx, in.Action, in.Name) }, service.SecCSVs, service.SecTopo)
+}
+
 func (s *Server) nodeAction(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Action string `json:"action"`
@@ -66,7 +119,29 @@ func (s *Server) diskLocate(w http.ResponseWriter, r *http.Request) {
 	s.submitSecs(w, r, fmt.Sprintf("disk LED %v: %s", in.On, in.ID), func(ctx context.Context) error { return s.Svc.B.LocateDisk(ctx, in.ID, in.On) }, service.SecTopo)
 }
 
+// listedHost returns the settings gathered with the node list. Just after a save the list can
+// still hold the old values, so it is not used then.
+func (s *Server) listedHost(node string) *backend.HostSettings {
+	if t, ok := s.hostSaved.Load(node); ok && time.Since(t.(time.Time)) < time.Minute {
+		return nil
+	}
+	var nodes []backend.Node
+	if json.Unmarshal(s.Svc.Live(service.SecNodes), &nodes) != nil {
+		return nil
+	}
+	for _, n := range nodes {
+		if n.Name == node {
+			return n.Cfg
+		}
+	}
+	return nil
+}
+
 func (s *Server) hostGet(w http.ResponseWriter, r *http.Request) {
+	if c := s.listedHost(r.PathValue("node")); c != nil {
+		writeJSON(w, http.StatusOK, c)
+		return
+	}
 	h, err := s.Svc.B.HostSettings(r.Context(), r.PathValue("node"))
 	if err != nil {
 		writeErr(w, err)
@@ -86,7 +161,11 @@ func (s *Server) hostSet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	s.submit(w, r, "host settings "+h.Node, func(ctx context.Context) error { return s.Svc.B.SetHostSettings(ctx, h) })
+	s.submit(w, r, "host settings "+h.Node, func(ctx context.Context) error {
+		s.hostSaved.Store(h.Node, time.Now())
+		defer func() { s.hostSaved.Store(h.Node, time.Now()) }()
+		return s.Svc.B.SetHostSettings(ctx, h)
+	})
 }
 
 func (s *Server) vmSettingsGet(w http.ResponseWriter, r *http.Request) {

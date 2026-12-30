@@ -69,6 +69,7 @@ type Volume struct {
 	SizeGB     float64 `json:"sizeGB"`
 	UsedGB     float64 `json:"usedGB"`
 	Owner      string  `json:"owner"`
+	Thin       bool    `json:"thin"`
 }
 
 type StorageTopology struct {
@@ -222,7 +223,7 @@ if($ss){$disks=@($ss | Get-StorageNode | ForEach-Object {$sn=$_;$short=("$($sn.N
 Get-PhysicalDisk -StorageNode $sn -PhysicallyConnected | ForEach-Object {$m="$($_.MediaType)";if($m -in '','Unspecified'){$m="$($_.BusType)"}
 [pscustomobject]@{node=$short;name="$($_.FriendlyName)";id="$($_.UniqueId)";led=[bool]$_.IsIndicationEnabled;media=$m;usage=$(if("$($_.Usage)" -eq 'Journal'){'Cache'}else{'Capacity'});sizeGB=[math]::Round($_.Size/1GB,0);health="$($_.HealthStatus)";detail=$(if("$($_.OperationalStatus)" -ne 'OK'){"$($_.OperationalStatus)"}else{''})}}})}
 $vols=@(Get-VirtualDisk | ForEach-Object {$vd=$_;$r="$($vd.ResiliencySettingName)";if($r -eq 'Mirror'){$r="$($vd.NumberOfDataCopies)-way mirror"}
-[pscustomobject]@{name="$($vd.FriendlyName)";resiliency=$r;health="$($vd.HealthStatus)";sizeGB=[math]::Round($vd.Size/1GB,0);usedGB=[math]::Round($vd.FootprintOnPool/1GB,0);owner=''}})
+[pscustomobject]@{name="$($vd.FriendlyName)";resiliency=$r;health="$($vd.HealthStatus)";sizeGB=[math]::Round($vd.Size/1GB,0);usedGB=[math]::Round($vd.FootprintOnPool/1GB,0);owner='';thin=("$($vd.ProvisioningType)" -eq 'Thin')}})
 [pscustomobject]@{pool=[pscustomobject]@{name="$($pool.FriendlyName)";health="$($pool.HealthStatus)";sizeGB=[math]::Round($pool.Size/1GB,0);allocGB=[math]::Round($pool.AllocatedSize/1GB,0);resiliency=$(if($vols.Count){$vols[0].resiliency}else{''})};disks=$disks;volumes=$vols}
 }
 $null=Wait-Job $jn,$ji,$js -Timeout 60

@@ -206,9 +206,12 @@ New-Volume @p | Out-Null} -ArgumentList $s
 if($s.owner){Get-ClusterSharedVolume @cp | Where-Object {$_.Name -like "*($($s.name))*"} | Move-ClusterSharedVolume -Node $s.owner | Out-Null}
 return '{}'`
 
+// psHostObject builds HostSettings from $h (Get-VMHost).
+const psHostObject = `[pscustomobject]@{node=$env:COMPUTERNAME;vmPath=$h.VirtualMachinePath;vhdPath=$h.VirtualHardDiskPath;enhancedSession=[bool]$h.EnableEnhancedSessionMode;numaSpanning=[bool]$h.NumaSpanningEnabled;liveMigrationEnabled=[bool]$h.VirtualMachineMigrationEnabled;maxLiveMigrations=[int]$h.MaximumVirtualMachineMigrations;maxStorageMigrations=[int]$h.MaximumStorageMigrations;migrationAuth="$($h.VirtualMachineMigrationAuthenticationType)";migrationPerformance="$($h.VirtualMachineMigrationPerformanceOption)"}`
+
 const psGetHost = `
 $r=Invoke-Command -ComputerName $a.node -ScriptBlock{$h=Get-VMHost
-[pscustomobject]@{node=$env:COMPUTERNAME;vmPath=$h.VirtualMachinePath;vhdPath=$h.VirtualHardDiskPath;enhancedSession=[bool]$h.EnableEnhancedSessionMode;numaSpanning=[bool]$h.NumaSpanningEnabled;liveMigrationEnabled=[bool]$h.VirtualMachineMigrationEnabled;maxLiveMigrations=[int]$h.MaximumVirtualMachineMigrations;maxStorageMigrations=[int]$h.MaximumStorageMigrations;migrationAuth="$($h.VirtualMachineMigrationAuthenticationType)";migrationPerformance="$($h.VirtualMachineMigrationPerformanceOption)"}}
+` + psHostObject + `}
 $r | Select-Object node,vmPath,vhdPath,enhancedSession,numaSpanning,liveMigrationEnabled,maxLiveMigrations,maxStorageMigrations,migrationAuth,migrationPerformance` + jsonTail
 
 const psSetHost = `

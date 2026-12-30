@@ -379,23 +379,138 @@ async function createVM(v) {
 }
 
 function newVolume() {
-  formDialog("ボリュームの作成 (記憶域スペースダイレクト)", [
+  let warn = () => "";
+  const inputs = formDialog("ボリュームの作成 (記憶域スペースダイレクト)", [
     { key: "name", label: "ボリューム名", required: true, placeholder: "UserStorage_3" },
     { key: "sizeGB", label: "サイズ (GB)", type: "number", min: 1, value: 100, required: true },
     { key: "resiliency", label: "回復性", type: "select", options: [{ value: "Mirror", label: "ミラー" }, { value: "Parity", label: "パリティ" }, { value: "Simple", label: "シンプル (冗長性なし)" }] },
     { key: "fileSystem", label: "ファイルシステム", type: "select", options: [{ value: "CSVFS_ReFS", label: "CSVFS_ReFS (推奨)" }, { value: "CSVFS_NTFS", label: "CSVFS_NTFS" }] },
     { key: "provisioning", label: "プロビジョニング", type: "select", options: [{ value: "thin", label: "可変 (シン: 使った分だけ消費。プールの空きより大きくも可)" }, { value: "fixed", label: "固定 (作成時に全容量を確保)" }], value: "thin" },
     { key: "owner", label: "所有ノード", type: "select", options: [{ value: "", label: "(自動)" }, ...state.nodeNames.map((n) => ({ value: n, label: n }))] },
+    { key: "over", label: "プールの 70% を超える警告が出ても作成する", type: "checkbox", wide: true },
   ], (v) => {
     need(v.name && v.sizeGB, "名前とサイズは必須です");
+    need(v.over || !warn(), warn());
+    delete v.over;
     v.thin = v.provisioning === "thin"; delete v.provisioning;
-    op("POST", "/api/volumes", v, "ボリューム作成: " + v.name);
+    volumeOp(v.name, "作成中", "/api/volumes", v, "ボリューム作成: " + v.name);
   });
+  warn = poolWarning(inputs, () => poolShare(Number(inputs.sizeGB.value) || 0, inputs.resiliency.value === "Simple" ? 1 : poolCopies()));
+}
+
+// The pool alerts above 70 %; a full pool stops updates and repairs.
+const POOL_LIMIT = 70;
+function poolShare(addGB, copies) {
+  const p = (((state.data.topology || {}).storage || {}).pool) || {};
+  return p.sizeGB ? Math.round(((p.allocGB || 0) + Math.max(0, addGB) * copies) / p.sizeGB * 100) : null;
+}
+function poolCopies() {
+  const p = (((state.data.topology || {}).storage || {}).pool) || {};
+  const m = /(\d)-way/.exec(p.resiliency || "");
+  return m ? Number(m[1]) : (state.nodeNames.length >= 3 ? 3 : 2);
+}
+// Adds a live warning under the fields; returns the text to show when the limit is exceeded without consent.
+function poolWarning(inputs, projected) {
+  const form = inputs.sizeGB.closest("form"), box = h("div", { class: "formerr wide", role: "status" });
+  form.querySelector(".formerr").before(box);
+  const text = () => {
+    const share = projected();
+    if (share === null) return "記憶域プールの容量を取得できないため、70% を超えるか確認できません。";
+    return share > POOL_LIMIT ? `⚠ 警告: このサイズを使い切るとプールの ${share}% になり、${POOL_LIMIT}% を超えます。更新ができなくなります。` : "";
+  };
+  const draw = () => { const share = projected(); box.textContent = text() || `このサイズを使い切った場合のプール使用率: ${share}% (上限の目安 ${POOL_LIMIT}%)`; };
+  form.addEventListener("input", draw); form.addEventListener("change", draw); draw();
+  return text;
+}
+
+// Keeps "削除中" etc. on screen until a volume operation has really finished.
+const busyVols = {};
+function drawBusy() {
+  let bar = document.getElementById("volbusy");
+  const items = Object.entries(busyVols);
+  if (!items.length) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = h("div", { id: "volbusy", role: "status" }); document.body.append(bar); }
+  bar.replaceChildren(...items.map(([name, b]) => h("div", {}, h("i", { class: "spin" }), `${b.label}: ${name} （経過 ${Math.round((Date.now() - b.start) / 1000)} 秒）`)));
+}
+async function volumeOp(name, label, url, body, title, gone) {
+  if (busyVols[name]) { toast(`${name} は${busyVols[name].label}です`, true); return; }
+  busyVols[name] = { label, start: Date.now() };
+  const redraw = () => { drawBusy(); if (typeof drawSto === "function") try { drawSto(); } catch (e) {} };
+  redraw();
+  const timer = setInterval(drawBusy, 1000);
+  try {
+    if (await op("POST", url, body, title) && gone) {
+      // the list is refreshed a little later; keep the message until the volume is gone
+      const listed = () => (state.data.csvs || []).some((c) => c.path.split("\\").filter(Boolean).pop() === name);
+      for (let i = 0; i < 60 && listed(); i++) await new Promise((r) => setTimeout(r, 500));
+    }
+  } finally { clearInterval(timer); delete busyVols[name]; redraw(); }
+}
+
+// Maintenance that keeps the data. name is "" for the pool.
+const MAINTAIN = {
+  optimize: { title: "空き領域の回収 (Optimize-Volume)", busy: "回収中", ok: "回収する", note: "削除したファイルの領域をプールへ返します (ReTrim とスラブ統合)。データは消えません。数分から数十分かかります。可変 (シン) のボリュームで効果があります。" },
+  repair: { title: "仮想ディスクの修復 (Repair-VirtualDisk)", busy: "修復中", ok: "修復する", note: "正常でない仮想ディスクの冗長性を作り直します。データは消えません。容量やノードの状態によっては長時間かかります。" },
+  thin: { title: "可変 (シン) に変換", busy: "変換中", ok: "変換する", note: "固定のボリュームを可変にして、使っていない領域をプールへ返せるようにします。反映のため所有ノードを一度移動して戻します。変換後に「空き領域の回収」を実行してください。固定へ戻す操作はこのツールにはありません。" },
+  rebalance: { title: "プールの再配置 (Optimize-StoragePool)", busy: "再配置中", ok: "再配置する", note: "ディスクを追加・交換した後に、データを全ディスクへ均等に配置し直します。空き容量は増えません。長時間かかり、その間は性能が下がることがあります。" },
+};
+function maintain(action, csvName) {
+  const m = MAINTAIN[action];
+  let name = "";
+  if (csvName) {
+    const c = (state.data.csvs || []).find((x) => x.name === csvName);
+    if (!c) return;
+    name = c.path.split("\\").filter(Boolean).pop();
+  }
+  const target = name || "記憶域プール";
+  formDialog(`${m.title}: ${target}`, [
+    { key: "note", label: m.note, value: target, readonly: true, wide: true },
+  ], () => { volumeOp(name || "記憶域プール", m.busy, "/api/storage/maintain", { action, name }, `${m.title}: ${target}`); }, m.ok);
+}
+
+function deleteVolume(csvName) {
+  const c = (state.data.csvs || []).find((x) => x.name === csvName);
+  if (!c) return;
+  const name = c.path.split("\\").filter(Boolean).pop();
+  formDialog(`ボリュームの削除: ${name}`, [
+    { key: "info", label: "削除すると元に戻せません。このボリュームを Azure の「ストレージ パス」や VM イメージの保存先にしている場合は、先に Azure ポータルで削除してください", value: `使用 ${Math.round(c.sizeGB - c.freeGB)} GB / ${Math.round(c.sizeGB)} GB ・ ${c.path}`, readonly: true, wide: true },
+    { key: "confirm", label: `確認のためボリューム名「${name}」を入力してください`, required: true, wide: true },
+    { key: "deleteData", label: "ファイルが残っていても、中身ごと削除する", type: "checkbox", wide: true },
+  ], (v) => {
+    need(v.confirm === name, "ボリューム名が一致しません");
+    volumeOp(name, "削除中", "/api/volumes/delete", { name, confirm: v.confirm, deleteData: v.deleteData }, "ボリューム削除: " + name, true);
+  }, "削除する");
+}
+
+// Volumes can only be grown (ReFS has no shrink).
+function resizeVolume(csvName) {
+  const c = (state.data.csvs || []).find((x) => x.name === csvName);
+  if (!c) return;
+  const name = c.path.split("\\").filter(Boolean).pop();
+  const v = (((state.data.topology || {}).storage || {}).volumes || []).find((x) => x.name === name);
+  const now = Math.round(c.sizeGB);
+  const pool = v ? `${v.thin ? "可変 (シン)" : "固定"}・プールの消費 ${v.usedGB} GB` : "プールの消費量は取得中";
+  let warn = () => "";
+  const inputs = formDialog(`ボリュームの容量を変更: ${name}`, [
+    { key: "current", label: "今のサイズと状態", value: `${now} GB (使用 ${Math.round(c.sizeGB - c.freeGB)} GB・${pool})`, readonly: true, wide: true },
+    { key: "sizeGB", label: "新しいサイズ (GB)。今より大きい値だけ指定できます", type: "number", min: 1, value: now, required: true, wide: true },
+    { key: "ok", label: "拡張は元に戻せない (縮小できない) ことを理解しました", type: "checkbox", wide: true },
+    { key: "over", label: "プールの 70% を超える警告が出ても実行する", type: "checkbox", wide: true },
+  ], (f) => {
+    need(f.sizeGB > 0, "新しいサイズを入力してください");
+    need(f.sizeGB >= now, `縮小はできません (ReFS の制限)。小さくするには、データを退避してボリュームを作り直します。` + (v && v.thin ? `このボリュームはシンのため、プールの消費は ${v.usedGB} GB で、サイズの表示が大きくても空きは減っていません。` : ""));
+    need(f.ok, "元に戻せないことの確認にチェックしてください");
+    need(f.over || !warn(), warn());
+    volumeOp(name, "拡張中", "/api/volumes/resize", { name, sizeGB: f.sizeGB }, "ボリューム拡張: " + name);
+  }, "拡張する");
+  // a fixed volume is already allocated; a thin one can still grow up to its size
+  warn = poolWarning(inputs, () => { const size = Number(inputs.sizeGB.value) || 0; return poolShare(v && v.thin ? size * poolCopies() - v.usedGB : (size - now) * poolCopies(), 1); });
 }
 
 async function hostSettings(node) {
   let s;
-  try { s = await api("GET", "/api/hosts/" + encodeURIComponent(node)); } catch (e) { toast("ホスト設定の取得に失敗: " + e.message, true); return; }
+  const waiting = setTimeout(() => toast("ホスト設定を取得中…"), 400);
+  try { s = await api("GET", "/api/hosts/" + encodeURIComponent(node)); } catch (e) { toast("ホスト設定の取得に失敗: " + e.message, true); return; } finally { clearTimeout(waiting); }
   formDialog(`Hyper-V ホスト設定: ${node}`, [
     { key: "vmPath", label: "仮想マシンの既定の保存場所", value: s.vmPath, required: true },
     { key: "vhdPath", label: "仮想ハードディスクの既定の保存場所", value: s.vhdPath, required: true },
@@ -516,6 +631,7 @@ function startPoll() {
 }
 
 function showTab(t) {
+  if (t === "hosts" || t === "maint") t = "home"; // merged into the home page
   if (!window.hashForce && ((t === "sdn" && !sdnOn) || (t === "dns" && !dnsOn))) t = homeTabId();
   const inCluster = CLUSTER_PAGES.includes(t) || (uiMode === "tree" && ["storage", "network", "sdn", "oplog", "roles", "dns", "consistency"].includes(t));
   document.body.dataset.page = inCluster ? "cluster" : t;
@@ -526,7 +642,7 @@ function showTab(t) {
   curTab = t;
 }
 // 上のタブは全モード共通 (Vol2 のタブ)。「クラスター管理」だけ表示モードごとに中身が変わる。
-const CLUSTER_PAGES = ["cluster", "scluster", "home", "hosts", "maint", "csv", "vms"];
+const CLUSTER_PAGES = ["cluster", "scluster", "home", "csv", "vms"];
 for (const id of ["#tabs", "#tabs2"]) $(id).addEventListener("click", (e) => {
   const t = e.target.closest("button")?.dataset.tab;
   if (t) showTab(t === "cluster" ? homeTabId() : t);

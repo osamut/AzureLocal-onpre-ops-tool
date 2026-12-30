@@ -179,14 +179,17 @@ function drawSto() {
   const used = (c) => c.sizeGB - c.freeGB;
   $("#svols").innerHTML = csvs.map((c, i) => {
     const v = t.volumes.find((q) => q.name === base(c.path)), col = VCOLS[i % VCOLS.length];
-    return `<div class="svol ${sel && sel.t === "vol" && sel.id === c.name ? "sel" : ""}" data-vol="${esc(c.name)}" style="--vc:#12a58a"><h4>${icoVol(col)}<span>${esc(base(c.path) || c.name)}</span><span class="pill">CSV</span>${infra(c) ? '<span class="pill">Infrastructure</span>' : ""}</h4>
-<div class="sbar"><i style="width:${c.sizeGB ? (used(c) / c.sizeGB) * 100 : 0}%;background:${col}"></i></div><small>使用 ${fmtGB(used(c))} / ${fmtGB(c.sizeGB)} ・ 所有: ${esc(c.owner)}</small><br><small>${esc(v ? v.resiliency : "")} ・ ${esc(c.state)}</small></div>`;
+    const busy = busyVols[base(c.path)];
+    return `<div class="svol ${busy ? "busy" : ""} ${sel && sel.t === "vol" && sel.id === c.name ? "sel" : ""}" data-vol="${esc(c.name)}" style="--vc:#12a58a"><h4>${icoVol(col)}<span>${esc(base(c.path) || c.name)}</span><span class="pill">CSV</span>${busy ? `<span class="pill busypill"><i class="spin"></i>${busy.label}…</span>` : ""}${infra(c) ? '<span class="pill">Infrastructure</span>' : ""}</h4>
+<div class="sbar"><i style="width:${c.sizeGB ? (used(c) / c.sizeGB) * 100 : 0}%;background:${col}"></i></div><small>使用 ${fmtGB(used(c))} / ${fmtGB(c.sizeGB)}${v ? ` ・ プール消費 ${fmtGB(v.usedGB)}` : ""} ・ 所有: ${esc(c.owner)}</small><br><small>${esc(v ? v.resiliency : "")} ・ ${esc(c.state)}</small></div>`;
   }).join("") || msg('csvs','ボリュームを取得中…','ボリュームがありません');
-  const p = t.pool || {}, raw = p.sizeGB || 0, vsum = csvs.reduce((a, c) => a + c.sizeGB, 0) || 1;
-  const allocPct = raw ? Math.min(100, ((p.allocGB || 0) / raw) * 100) : 0;
+  const p = t.pool || {}, raw = p.sizeGB || 0;
+  const allocPct = raw ? Math.round(((p.allocGB || 0) / raw) * 100) : 0, over = allocPct > POOL_LIMIT;
+  // segment widths are what each volume really takes from the pool (mirror copies included)
+  const colorOf = (name) => { const i = csvs.findIndex((c) => base(c.path) === name); return i < 0 ? "#7b8794" : VCOLS[i % VCOLS.length]; };
   $("#spool").innerHTML = p.name ? `<div class="spool ${sel && sel.t === "pool" ? "sel" : ""}" data-pool="${esc(p.name)}"><h4>${icoPool}記憶域プール ${esc(p.name)}${p.resiliency ? `<span class="pill">${esc(p.resiliency)}</span>` : ""}<span class="pill ${hl(p.health)}">● ${esc(JA[p.health] || p.health)}</span><span style="flex:1"></span><small>割当 ${fmtGB(p.allocGB || 0)} ／ 物理容量 ${fmtGB(raw)}</small></h4>
-<div class="pbar">${csvs.map((c, i) => `<i style="width:${(c.sizeGB / vsum) * allocPct}%;background:${VCOLS[i % VCOLS.length]}">${esc(base(c.path) || c.name)}</i>`).join("")}</div>
-<div class="sleg"><span>空き ${fmtGB(Math.max(0, raw - (p.allocGB || 0)))}</span><span>物理ディスク ${t.disks.length} 本</span></div></div>` : msg('topology','記憶域プールを取得中…','記憶域プールがありません (S2D 未構成)');
+<div class="plimit"><div class="pbar">${t.volumes.map((v) => `<i style="width:${raw ? (v.usedGB / raw) * 100 : 0}%;background:${colorOf(v.name)}" title="${esc(v.name)} ${fmtGB(v.usedGB)}">${esc(v.name)}</i>`).join("")}</div><span class="pline" style="left:${POOL_LIMIT}%"><b>${POOL_LIMIT}%</b></span></div>
+<div class="sleg">${over ? `<span class="bad">⚠ 使用率 ${allocPct}%: ${POOL_LIMIT}% を超えているため更新できません (あと ${fmtGB((p.allocGB || 0) - raw * POOL_LIMIT / 100)} の解放が必要)</span>` : `<span>使用率 ${allocPct}% (${POOL_LIMIT}% まであと ${fmtGB(raw * POOL_LIMIT / 100 - (p.allocGB || 0))})</span>`}<span>空き ${fmtGB(Math.max(0, raw - (p.allocGB || 0)))}</span><span>物理ディスク ${t.disks.length} 本</span></div></div>` : msg('topology','記憶域プールを取得中…','記憶域プールがありません (S2D 未構成)');
   const names = [...new Set([...nodes.map((n) => n.name), ...t.disks.map((d) => d.node)])];
   $("#snodes").innerHTML = names.map((nn) => {
     const ds = t.disks.filter((d) => d.node === nn);
@@ -292,7 +295,7 @@ function items(T) {
         SEP, ...others(v.node).map((x) => [`${x} へ${q ? "クイック" : "ライブ"}マイグレーション`, mig(v, x, q)]).filter(() => run || q),
         SEP, ["設定…", () => vmSettings(v)], ["＋ ディスクを追加…", () => addDisk(v)], SEP, ["Azure Local VM 化… (非公式)", () => hydrateVM(v)], SEP, ["削除", () => deleteVM(v), "d"]];
     }
-    case "vol": case "pool": return [["ボリュームを作成…", newVolume], ["今すぐ更新", refresh]];
+    case "vol": case "pool": if (T.t === "vol" && busyVols[base(((D().csvs || []).find((c) => c.name === T.id) || {}).path)]) return [["処理中です…", refresh]]; return [...(T.t === "vol" && !/infrastructure|performancehistory/i.test(T.id) ? [["空き領域の回収 (Optimize-Volume)…", () => maintain("optimize", T.id)], ["容量を変更 (拡張)…", () => resizeVolume(T.id)], ["可変 (シン) に変換…", () => maintain("thin", T.id)], ["仮想ディスクの修復…", () => maintain("repair", T.id)], ["ボリュームを削除…", () => deleteVolume(T.id)]] : []), ["ボリュームを作成…", newVolume], ...(T.t === "pool" ? [["プールの再配置 (Optimize-StoragePool)…", () => maintain("rebalance", "")]] : []), ["今すぐ更新", refresh]];
     case "nodeS": return [];
     case "disk": {
       const [nn, dn] = T.id.split(":"), d = topo().storage.disks.find((x) => x.node === nn && x.name === dn);

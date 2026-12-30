@@ -39,9 +39,10 @@ type Server struct {
 	notesMu sync.Mutex
 	notes   []Note
 
-	perfMu sync.Mutex
-	perf   []backend.VMPerf
-	perfAt time.Time
+	hostSaved sync.Map // node -> time of the last settings save
+	perfMu    sync.Mutex
+	perf      []backend.VMPerf
+	perfAt    time.Time
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -82,6 +83,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/vms/{id}/settings", s.vmSettingsGet)
 	mux.HandleFunc("PUT /api/vms/{id}/settings", s.vmSettingsSet)
 	mux.HandleFunc("POST /api/volumes", s.volumeCreate)
+	mux.HandleFunc("POST /api/volumes/resize", s.volumeResize)
+	mux.HandleFunc("POST /api/volumes/delete", s.volumeDelete)
+	mux.HandleFunc("POST /api/storage/maintain", s.storageMaintain)
 	mux.HandleFunc("POST /api/disks/locate", s.diskLocate)
 	mux.HandleFunc("POST /api/nodes/{node}/action", s.nodeAction)
 	mux.HandleFunc("POST /api/csvs/move", s.csvMove)

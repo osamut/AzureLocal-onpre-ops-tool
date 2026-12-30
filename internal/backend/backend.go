@@ -15,6 +15,8 @@ type Node struct {
 	CPUPercent  float64 `json:"cpuPercent"`
 	MemTotalGB  float64 `json:"memTotalGB"`
 	MemUsedGB   float64 `json:"memUsedGB"`
+	// Cfg holds the host settings gathered with the list so the dialog opens without a remote call.
+	Cfg *HostSettings `json:"cfg,omitempty"`
 }
 
 type VM struct {
@@ -135,6 +137,9 @@ type Backend interface {
 	QuickMigrate(ctx context.Context, vmID, destNode string) error
 
 	CreateVolume(ctx context.Context, spec VolumeSpec) error
+	ResizeVolume(ctx context.Context, name string, sizeGB int64) error
+	DeleteVolume(ctx context.Context, name string, deleteData bool) error
+	MaintainStorage(ctx context.Context, action, name string) error
 	// LocateDisk turns the locate LED of a physical disk (addressed by PhysDisk.ID) on or off.
 	LocateDisk(ctx context.Context, id string, on bool) error
 	// NodeAction pauses (with drain) or resumes a cluster node: action is "pause" or "resume".
