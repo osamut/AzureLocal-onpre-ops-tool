@@ -82,7 +82,7 @@ go build -o hvcm.exe .\cmd\hvcm
 - 使い方: 設定画面の「Azure 登録」でサインイン (ブラウザー / デバイス コード) し、「ノードから自動検出」または手入力でテナント・サブスクリプション・RG・リージョンを保存 → VM の「操作 ▾」→「Azure Local VM 化… (非公式)」。注意ポップアップへの同意後、まず「計画のみ」「WhatIf」で確認してください。
 - 前提: ツールを動かす PC (または踏み台ホスト) の Windows PowerShell 5.1 と `Az.Accounts` モジュール、クラスターノードへの WinRM 接続。ブラウザー サインインのリダイレクト先は `http://localhost:<ポート>` です。トークンはメモリ上のみで保存されません。
 - ツールキットは `internal/hydration/toolkit` に同梱しています (出典: osamut_microsoft/VMHydrationToolkit)。
-- この組み込みはモックバックエンドと単体テストでのみ検証しており、実際の Azure / Azure Local では未検証です。
+- 実際の Azure / Azure Local で動作を確認していますが、すべての構成での動作を保証するものではありません。
 
 ## ボリュームの容量変更
 
