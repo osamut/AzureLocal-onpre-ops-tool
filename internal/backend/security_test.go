@@ -30,7 +30,7 @@ func TestConfigNCURI(t *testing.T) {
 }
 
 func TestRedactText(t *testing.T) {
-	if got := RedactText(`failed password=hunter2 for x`); got != `failed password=*** for x` {
+	if got := RedactText(`failed password=hunter2 for x`); got != "failed  for x" {
 		t.Error(got)
 	}
 }

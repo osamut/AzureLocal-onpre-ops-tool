@@ -154,14 +154,15 @@ const refresh = () => api("POST", "/api/refresh").then(() => { toast("更新し�
 // The previous result is shown at once while a new search runs.
 let isoCache = null, isoLoading = null;
 function loadISOs(node) {
-  if (!isoLoading) isoLoading = api("GET", `/api/hosts/${encodeURIComponent(node)}/files?all=1`)
-    .then((r) => (isoCache = r.entries)).finally(() => { isoLoading = null; });
+  if (!isoLoading) isoLoading = api("GET", "/api/isos")
+    .then((r) => (isoCache = r.isos.map((i) => ({ name: i.path, sizeMB: i.sizeMB })))).finally(() => { isoLoading = null; });
   return isoLoading;
 }
 
 // Server-side file browser: lists folders and ISO files under C:\ClusterStorage on the node.
 function pickFile(node, onPick) {
   if (!node) { toast("先にノードを選択してください", true); return; }
+  if (!isoCache && imgState.isoLib) isoCache = imgState.isoLib.isos.map((i) => ({ name: i.path, sizeMB: i.sizeMB }));
   const list = h("div", { class: "filelist" }, "読み込み中…");
   const pathEl = h("div", { class: "filepath" });
   const filter = h("input", { type: "text", placeholder: "名前で絞り込み" });
@@ -173,12 +174,12 @@ function pickFile(node, onPick) {
     folders = false;
     filter.hidden = false;
     const word = filter.value.trim().toLowerCase();
-    pathEl.textContent = "すべての共有ボリュームの ISO" + (isoLoading ? "（最新の一覧を確認中…）" : "");
+    pathEl.textContent = "イメージ管理で指定したフォルダーの ISO" + (isoLoading ? "（最新の一覧を確認中…）" : "");
     if (!isoCache) { list.replaceChildren(h("div", { class: "empty" }, "ISO を検索中…")); return; }
     const rows = isoCache.filter((e) => e.name.toLowerCase().includes(word)).map((e) =>
       h("div", { class: "fitem file", title: e.name, onclick: () => pick(e.name) }, "💿 " + e.name.split("\\").pop(), size(e),
         h("div", { class: "fsize" }, e.name.replace("C:\\ClusterStorage\\", ""))));
-    list.replaceChildren(...(rows.length ? rows : [h("div", { class: "empty" }, "ISO ファイルが見つかりません")]));
+    list.replaceChildren(...(rows.length ? rows : [h("div", { class: "empty" }, "ISO ファイルがありません。「イメージ管理」でフォルダーを指定するか、「フォルダーから選ぶ」を使ってください")]));
   };
   const search = () => {
     const done = loadISOs(node);
@@ -190,31 +191,45 @@ function pickFile(node, onPick) {
   filter.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
   const dlg = h("dialog", {}, h("form", { method: "dialog", class: "cfg" }, h("h3", {}, "ISO ファイルの選択"), pathEl, filter, list,
     h("div", { class: "row" }, h("button", { type: "button", onclick: search }, "再検索"),
-      h("button", { type: "button", onclick: () => load("") }, "フォルダーから選ぶ"), h("button", { type: "submit" }, "閉じる"))));
+      h("button", { type: "button", onclick: () => browse() }, "フォルダーから選ぶ"), h("button", { type: "submit" }, "閉じる"))));
   dlg.addEventListener("close", () => dlg.remove());
-  const load = async (dir) => {
+  const browse = () => {
     folders = true;
     filter.hidden = true;
-    list.replaceChildren("読み込み中…");
-    try {
-      const l = await api("GET", `/api/hosts/${encodeURIComponent(node)}/files?path=${encodeURIComponent(dir || "")}`);
-      pathEl.textContent = l.path;
-      const rows = [];
-      if (l.parent) rows.push(h("div", { class: "fitem dir", onclick: () => load(l.parent) }, "↑ 上のフォルダー"));
-      for (const e of l.entries) {
-        const full = l.path + "\\" + e.name;
-        rows.push(e.dir ? h("div", { class: "fitem dir", onclick: () => load(full) }, "📁 " + e.name)
-          : h("div", { class: "fitem file", onclick: () => pick(full) }, "💿 " + e.name, size(e)));
-      }
-      if (!l.entries.length) rows.push(h("div", { class: "empty" }, "フォルダーまたは ISO ファイルがありません"));
-      list.replaceChildren(...rows);
-    } catch (e) { list.replaceChildren(h("div", { class: "empty" }, "取得できませんでした: " + friendlyErr(e.message))); }
+    treeBrowser(list, pathEl, { ext: /\.iso$/i, empty: "フォルダーまたは ISO ファイルがありません",
+      row: (e, full, open) => e.dir ? h("div", { class: "fitem dir", onclick: () => open(full) }, "📁 " + e.name)
+        : h("div", { class: "fitem file", onclick: () => pick(full) }, "💿 " + e.name, size(e)) });
   };
   document.body.append(dlg);
   dlg.showModal();
   search();
 }
 
+// Browsers fill saved passwords into password fields and offer to keep what is typed there.
+// A masked text field gets neither.
+function noAutofill(el) {
+  if (window.CSS && CSS.supports("-webkit-text-security", "disc")) { el.type = "text"; el.classList.add("secret"); el.setAttribute("autocomplete", "off"); }
+  else el.setAttribute("autocomplete", "new-password");
+  el.setAttribute("spellcheck", "false");
+  el.setAttribute("autocapitalize", "off");
+  el.value = "";
+}
+document.querySelectorAll('input[type="password"]').forEach(noAutofill);
+document.querySelectorAll('input[name="remoteUser"], input[name="ncUser"]').forEach((el) => el.setAttribute("autocomplete", "off"));
+
+// Explorer-like picker of a virtual hard disk file on the cluster shared volumes.
+function pickDisk(start, onPick) {
+  const list = h("div", { class: "filelist" }), pathEl = h("div", { class: "filepath" });
+  let browser;
+  const dlg = h("dialog", {}, h("form", { method: "dialog", class: "cfg" }, h("h3", {}, "ディスク ファイルの選択"), pathEl, list,
+    h("div", { class: "row" }, h("button", { type: "button", onclick: () => browser.refresh() }, "↻ 再読み込み"), h("button", { type: "button", onclick: () => dlg.close() }, "閉じる"))));
+  browser = treeBrowser(list, pathEl, { start, ext: /\.vhdx?$/i, empty: "フォルダーまたは VHD / VHDX ファイルがありません",
+    row: (e, full, open) => e.dir ? h("div", { class: "fitem dir", onclick: () => open(full) }, "📁 " + e.name)
+      : h("div", { class: "fitem file", onclick: () => { onPick(full); dlg.close(); } }, "💽 " + e.name, h("span", { class: "fsize" }, ` ${gb(e.sizeMB)}`)) });
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
 function formDialog(title, fields, onSubmit, okLabel, waitForResult) {
   const form = h("form", { method: "dialog", class: "cfg" + (fields.some((f) => f.section) ? " two" : "") }, h("h3", {}, title));
   const inputs = {};
@@ -223,7 +238,12 @@ function formDialog(title, fields, onSubmit, okLabel, waitForResult) {
     if (f.type === "select") el = h("select", {}, (f.options || []).map((o) => typeof o === "string" ? h("option", { value: o }, o) : h("option", { value: o.value }, o.label)));
     else if (f.type === "multiselect") el = h("select", { multiple: "multiple", size: "4" }, (f.options || []).map((o) => h("option", { value: o.value }, o.label)));
     else if (f.type === "textarea") el = h("textarea", { rows: "3" });
+    else if (f.type === "radio") {
+      el = h("div", { class: "radios" }, f.options.map((o) => h("label", {}, h("input", { type: "radio", name: f.key, value: o.value }), o.label)));
+      Object.defineProperty(el, "value", { get: () => (el.querySelector("input:checked") || {}).value || "", set: (v) => el.querySelectorAll("input").forEach((i) => { i.checked = i.value === v; }) });
+    }
     else el = h("input", { type: f.type || "text", placeholder: f.placeholder || "" });
+    if (f.type === "password") noAutofill(el);
     if (f.type === "checkbox") el.checked = !!f.value;
     else if (f.value != null) el.value = f.value;
     if (f.required) el.required = true;
@@ -232,7 +252,8 @@ function formDialog(title, fields, onSubmit, okLabel, waitForResult) {
     if (f.max != null) el.max = f.max;
     inputs[f.key] = el;
     if (f.section) form.append(h("h4", { class: "fsec" }, f.section));
-    form.append(h("label", { class: (f.wide ? "wide " : "") + (f.type === "checkbox" ? "chk" : "") }, f.label + (f.required ? " *" : ""), el, f.browse ? h("button", { type: "button", class: "browse", onclick: () => pickFile(inputs.node && inputs.node.value, (p) => { el.value = p; }) }, "参照…") : null));
+    form.append(h(f.type === "radio" ? "div" : "label", { class: (f.wide ? "wide " : "") + (f.type === "checkbox" ? "chk" : "") }, f.label + (f.required ? " *" : ""),
+      f.browse ? h("div", { class: "browserow" }, el, h("button", { type: "button", class: "browse", onclick: () => { const node = inputs.node && inputs.node.value, set = (p) => { el.value = p; }; if (f.browse === "disk") pickDisk(inputs.path && inputs.path.value, set); else pickFile(node, set); } }, "参照…")) : el));
   }
   if (fields.some((f) => f.browse) && inputs.node && inputs.node.value) loadISOs(inputs.node.value).catch(() => {});
   for (const f of fields) if (f.onchangeOf) inputs[f.onchangeOf].addEventListener("change", () => f.onParent(inputs[f.key], inputs[f.onchangeOf]));
@@ -266,7 +287,7 @@ function formDialog(title, fields, onSubmit, okLabel, waitForResult) {
 }
 
 const need = (c, m) => { if (!c) throw new Error(m); };
-function newVM() {
+function newVM(preset) {
   const hasNets = () => (state.data["sdn/virtualnetworks"] || []).length || (state.data["sdn/logicalnetworks"] || []).length;
   const nets = sdnOn ? netOptions(hasNets() ? "" : "SDN ネットワークを読み込み中…") : [{ value: "", label: "(なし)" }];
   const switches = [{ value: "", label: "(ノードの最初のスイッチ)" }, ...[...new Set((state.data.vswitches || []).map((s) => s.name))].map((n) => ({ value: n, label: n }))];
@@ -285,21 +306,30 @@ function newVM() {
     { key: "node", label: "ノード", type: "select", options: state.nodeNames },
     { key: "cpuCount", label: "vCPU", type: "number", min: 1, max: 64, value: 2, required: true },
     { key: "memoryMB", label: "メモリ (MB)", type: "number", min: 256, value: 4096, required: true },
-    { key: "diskGB", label: "ディスク (GB)", type: "number", min: 1, value: 60, required: true },
     { section: "🌐 ネットワーク", key: "net", label: "ネットワーク (SDN / VLAN)", type: "select", options: nets, wide: true },
     { key: "nvName", label: "新しい仮想ネットワーク名", placeholder: "vnet1" },
     { key: "nvPrefix", label: "アドレス空間", placeholder: "192.168.0.0/16" },
     { key: "nvSubnet", label: "最初のサブネット名", value: "subnet1" },
     { key: "nvSubnetPrefix", label: "最初のサブネットのプレフィックス", placeholder: "192.168.1.0/24" },
     { key: "nvLn", label: "HNV プロバイダーネットワーク", type: "select", options: lnIDs(true) },
-    { key: "ipAddress", label: "固定 IP (仮想ネットワークのみ・任意)" },
     { key: "switch", label: "仮想スイッチ", type: "select", options: switches, wide: true },
     { key: "vlanId", label: "VLAN ID (0 = タグなし)", type: "number", min: 0, max: 4094, value: 0 },
+    { key: "ipAddress", label: "固定 IP (仮想ネットワークのみ・任意)" },
     { section: "💾 ストレージ", key: "path", label: "保存先ストレージ (CSV、Infrastructure は除外)", wide: true, type: "select", options: csvOpts, onchangeOf: "node", onParent: (el, node) => { el.value = defaultCsv(node.value); } },
+    { key: "diskSource", label: "OS ディスク", type: "radio", wide: true, value: "new", options: [{ value: "new", label: "🆕 新規ディスクを作成" }, { value: "existing", label: "💽 既存のディスクを使う" }, { value: "image", label: "💿 イメージから作成" }] },
+    { key: "diskGB", label: "ディスク (GB)", type: "number", min: 1, value: 60, required: true, wide: true },
+    { key: "existingDisk", label: "既存のディスク (VHD / VHDX ファイル)", wide: true, placeholder: "C:\\ClusterStorage\\UserStorage_1\\vm\\disk.vhdx", browse: "disk" },
+    { key: "imageDisk", label: "イメージ (VM のフォルダーにコピーして使用)", type: "select", options: [], wide: true },
     { key: "iso", label: "ISO ファイル (任意)", wide: true, placeholder: "C:\\ClusterStorage\\UserStorage_1\\iso\\os.iso", browse: true },
     { section: "⚙ オプション", key: "start", label: "作成後に起動する", type: "checkbox", value: true, wide: true },
   ], (v) => {
     need(v.name && v.node, "名前とノードは必須です");
+    if (v.diskSource !== "new") {
+      v.diskPath = v.diskSource === "image" ? v.imageDisk : v.existingDisk;
+      need(v.diskPath, v.diskSource === "image" ? "イメージを選択してください" : "「参照…」で VHD / VHDX ファイルを選択してください");
+      v.diskGB = 0;
+    }
+    delete v.existingDisk; delete v.imageDisk;
     v.vlanId = v.vlanId || 0;
     const [kind, a, b] = (v.net || "").split("|");
     if (kind === "new") {
@@ -318,6 +348,9 @@ function newVM() {
     delete v.net;
     createVM(v);
   });
+  if (preset && preset.image) { inputs.diskSource.value = "image"; inputs.imageDisk.dataset.want = preset.image; }
+  if (preset && preset.iso) inputs.iso.value = preset.iso;
+  diskChoices(inputs);
   if (!sdnOn) {
     for (const k of ["net", "nvName", "nvPrefix", "nvSubnet", "nvSubnetPrefix", "nvLn", "ipAddress"]) inputs[k].parentElement.hidden = true;
     return;
@@ -338,6 +371,72 @@ function newVM() {
   let ncErr = "";
   Promise.all(["virtualnetworks", "logicalnetworks"].map((k) => api("GET", "/api/sdn/" + k).then((d) => { state.data["sdn/" + k] = d; }, (e) => { ncErr = friendlyErr(e.message); })))
     .then(() => refill(ncErr ? "SDN ネットワークを取得できませんでした: " + ncErr : hasNets() ? "" : "Network Controller にネットワークがありません"));
+}
+
+// Shows the field that belongs to the chosen disk source and loads its list on first use.
+function diskChoices(inputs) {
+  const loaded = {};
+  const fill = async (key, url, empty, toOptions, cached) => {
+    if (loaded[key]) return;
+    loaded[key] = true;
+    const sel = inputs[key];
+    const show = (list) => { const was = sel.value || sel.dataset.want; sel.replaceChildren(...list.map((o) => h("option", { value: o.value }, o.label))); if (list.some((o) => o.value === was)) sel.value = was; };
+    const offer = (data) => { const opts = toOptions(data); show(opts.length ? [{ value: "", label: "(選択してください)" }, ...opts] : [{ value: "", label: empty }]); };
+    if (cached) offer(cached); else show([{ value: "", label: "読み込み中…" }]);
+    try {
+      offer(await api("GET", url));
+    } catch (e) { loaded[key] = false; show([{ value: "", label: "取得できませんでした: " + friendlyErr(e.message) }]); }
+  };
+  const toggle = () => {
+    const src = inputs.diskSource.value;
+    inputs.diskGB.parentElement.hidden = src !== "new";
+    inputs.diskGB.required = src === "new";
+    inputs.existingDisk.closest("label").hidden = src !== "existing";
+    inputs.imageDisk.parentElement.hidden = src !== "image";
+    if (src === "image") fill("imageDisk", "/api/images", "イメージがありません (停止中の VM の「イメージ化…」で作成します)", (l) => l.images.map((i) => ({ value: i.path, label: `${i.name} [${OS_LABEL[i.os]}] (${gb(i.sizeMB)}・${shortPath(i.folder)})` })), imgState.lib);
+  };
+  inputs.diskSource.addEventListener("change", toggle);
+  toggle();
+}
+const gb = (mb) => (mb / 1024).toFixed(1) + " GB";
+const userVolumes = () => (state.data.csvs || []).filter((c) => !/infrastructure/i.test(c.path || ""));
+
+function imageVM(vm) {
+  if (vm.state !== "Off") { toast(`${vm.name} をイメージ化するには、先にシャットダウンしてください`, true); return; }
+  const folders = [{ value: "", label: "(この VM と同じボリュームの hvcm-images)" }];
+  const inputs = formDialog(`仮想マシンのイメージ化: ${vm.name}`, [
+    { key: "name", label: "イメージ名", required: true, value: vm.name + "-image", wide: true },
+    { key: "folder", label: "保存先のイメージ管理フォルダー", type: "select", options: folders, wide: true },
+    { key: "os", label: "OS", type: "select", options: [{ value: "windows", label: "Windows" }, { value: "linux", label: "Linux (ディスクのコピーのみ。一般化はゲスト内で済ませてください)" }], wide: true },
+    { key: "sysprepped", label: "この VM は Sysprep 済み", type: "checkbox", wide: true },
+    { key: "guestUser", label: "ゲスト OS のローカル管理者名 (Sysprep に使います)", value: "Administrator" },
+    { key: "guestPassword", label: "パスワード (保存しません)", type: "password" },
+  ], (v) => {
+    need(v.name, "イメージ名を入力してください");
+    need(v.sysprepped || (v.guestUser && v.guestPassword), "Sysprep を実行するため、ゲストの管理者名とパスワードを入力してください");
+    const spec = { name: v.name, folder: v.folder, os: v.os, sysprepped: v.sysprepped };
+    if (!v.sysprepped) Object.assign(spec, { guestUser: v.guestUser, guestPassword: v.guestPassword });
+    volumeOp(v.name, v.sysprepped ? "イメージの保存中" : "Sysprep とイメージの保存中", `/api/vms/${encodeURIComponent(vm.id)}/image`, spec, `VM のイメージ化: ${vm.name} → ${v.name}`);
+  }, "イメージ化する");
+  const note = h("div", { class: "legend wide" }, "起動ディスクだけをイメージにします。複製したディスクをネットワークに接続しない一時 VM で起動し、Azure Arc エージェントをアンインストールして Sysprep を実行し、ディスク (VHD / VHDX は元の形式のまま) だけを保存します。この VM は変更しません。完了までこの VM は停止したままにしてください。");
+  inputs.sysprepped.parentElement.after(note);
+  const toggle = () => { inputs.guestUser.parentElement.hidden = inputs.guestPassword.parentElement.hidden = note.hidden = inputs.sysprepped.checked; };
+  inputs.sysprepped.addEventListener("change", toggle);
+  // Linux has no Sysprep here: the disk is only copied
+  inputs.os.addEventListener("change", () => {
+    const linux = inputs.os.value === "linux";
+    inputs.sysprepped.checked = linux;
+    inputs.sysprepped.parentElement.hidden = linux;
+    toggle();
+  });
+  toggle();
+  const offer = (l) => {
+    const was = inputs.folder.value;
+    inputs.folder.replaceChildren(inputs.folder.options[0], ...l.folders.map((f) => h("option", { value: f.path }, shortPath(f.path))));
+    inputs.folder.value = was;
+  };
+  if (imgState.lib) offer(imgState.lib);
+  api("GET", "/api/images").then(offer).catch((e) => toast("イメージ管理フォルダーを取得できませんでした: " + friendlyErr(e.message), true));
 }
 
 async function createVM(v) {
@@ -524,37 +623,53 @@ async function hostSettings(node) {
   ], (v) => { op("PUT", "/api/hosts/" + encodeURIComponent(node), { ...v, node }, "ホスト設定: " + node); }, "保存");
 }
 
-const vmSetCache = new Map();
-// Start fetching the settings as soon as the VM menu is built so the dialog opens instantly.
-function prefetchVMSettings(vm) {
-  const c = vmSetCache.get(vm.id);
-  if (c && Date.now() - c.t < 30000) return c.p;
-  const p = api("GET", `/api/vms/${encodeURIComponent(vm.id)}/settings`);
-  p.catch(() => vmSetCache.delete(vm.id));
-  vmSetCache.set(vm.id, { t: Date.now(), p });
-  return p;
+function cloneVM(vm) {
+  if (vm.state !== "Off") { toast(`${vm.name} を複製するには、先にシャットダウンしてください`, true); return; }
+  const switches = [{ value: "", label: "(複製元と同じ)" }, ...[...new Set((state.data.vswitches || []).filter((s) => s.node === vm.node).map((s) => s.name))].map((n) => ({ value: n, label: n }))];
+  const csvs = [{ value: "", label: "(複製元と同じ CSV)" }, ...(state.data.csvs || []).filter((c) => !/infrastructure/i.test(c.path || "")).map((c) => ({ value: c.path, label: `${c.path} (空き ${c.freeGB} GB)` }))];
+  const inputs = formDialog(`仮想マシンの複製: ${vm.name}`, [
+    { key: "name", label: "新しい仮想マシン名", required: true, value: vm.name + "-copy", wide: true },
+    { key: "net", label: "ネットワーク (SDN / VLAN)", type: "select", options: sdnOn ? netOptions("") : [{ value: "", label: "(なし)" }], wide: true },
+    { key: "switch", label: "仮想スイッチ", type: "select", options: switches },
+    { key: "vlanId", label: "VLAN ID (空欄 = 複製元と同じ、0 = タグなし)", type: "number", min: 0, max: 4094 },
+    { key: "path", label: "保存先ストレージ (CSV)", type: "select", options: csvs, wide: true },
+    { key: "sysprepped", label: "複製元は Sysprep 済み", type: "checkbox", wide: true },
+    { key: "start", label: "複製後に起動する", type: "checkbox", value: true, wide: true },
+    { key: "guestUser", label: "ゲスト OS のローカル管理者名 (Sysprep に使います)", value: "Administrator" },
+    { key: "guestPassword", label: "パスワード (保存しません)", type: "password" },
+  ], (v) => {
+    need(v.name, "新しい仮想マシン名を入力してください");
+    need(v.sysprepped || (v.guestUser && v.guestPassword), "Sysprep を実行するため、ゲストの管理者名とパスワードを入力してください");
+    const [kind, a, b] = (v.net || "").split("|");
+    need(kind !== "new", "新しい仮想ネットワークは、SDN タブで作成してから選んでください");
+    const spec = { name: v.name, path: v.path, switch: v.switch, vlanId: v.vlanId == null ? -1 : v.vlanId, sysprepped: v.sysprepped, start: v.start };
+    if (kind === "vnet") Object.assign(spec, { vnet: a, vsubnet: b, vlanId: 0 });
+    if (kind === "vlan") spec.vlanId = Number(b) || 0;
+    if (!v.sysprepped) Object.assign(spec, { guestUser: v.guestUser, guestPassword: v.guestPassword });
+    volumeOp(v.name, v.sysprepped ? "複製中" : "複製と Sysprep の実行中", `/api/vms/${encodeURIComponent(vm.id)}/clone`, spec, `VM の複製: ${vm.name} → ${v.name}`);
+  }, "複製する");
+  if (!sdnOn) inputs.net.parentElement.hidden = true;
+  const note = h("div", { class: "legend wide" }, "Sysprep 済みでない場合: 複製先を起動し、Azure Arc エージェントがあればアンインストールしてから Sysprep を実行して再起動します。完了するまで複製先はネットワークに接続しません。複製元は変更しません。");
+  inputs.sysprepped.parentElement.after(note);
+  const toggle = () => {
+    const done = inputs.sysprepped.checked;
+    inputs.guestUser.parentElement.hidden = inputs.guestPassword.parentElement.hidden = note.hidden = done;
+    inputs.start.parentElement.hidden = !done;
+  };
+  inputs.sysprepped.addEventListener("change", toggle);
+  toggle();
 }
 
-async function vmSettings(vm) {
-  let s;
-  const waiting = setTimeout(() => toast("VM 設定を取得中…"), 400);
-  try { s = await prefetchVMSettings(vm); } catch (e) { toast("VM 設定の取得に失敗: " + e.message, true); return; } finally { clearTimeout(waiting); }
-  vmSetCache.delete(vm.id);
-  const off = s.state === "Off";
-  formDialog(`仮想マシンの設定: ${s.name} (${JA[s.state] || s.state})`, [
-    { key: "cpuCount", label: "vCPU 数" + (off ? "" : " (変更は停止中のみ)"), type: "number", min: 1, max: 240, value: s.cpuCount, required: true, readonly: !off },
-    { key: "startupMB", label: "起動メモリ (MB)" + (off || s.dynamicMemory ? "" : " (変更は停止中のみ)"), type: "number", min: 32, value: s.startupMB, required: true },
-    { key: "dynamicMemory", label: "動的メモリを使用", type: "checkbox", value: s.dynamicMemory },
-    { key: "minMB", label: "最小メモリ (MB・動的メモリ)", type: "number", min: 32, value: s.minMB },
-    { key: "maxMB", label: "最大メモリ (MB・動的メモリ)", type: "number", min: 32, value: s.maxMB },
-    { key: "autoStart", label: "ホスト起動時の動作", type: "select", options: [{ value: "Nothing", label: "何もしない" }, { value: "StartIfRunning", label: "以前実行中なら起動" }, { value: "Start", label: "常に起動" }], value: s.autoStart },
-    { key: "autoStop", label: "ホスト停止時の動作", type: "select", options: [{ value: "Save", label: "状態を保存" }, { value: "TurnOff", label: "電源オフ" }, { value: "ShutDown", label: "シャットダウン" }], value: s.autoStop },
-    { key: "notes", label: "メモ", type: "textarea", value: s.notes },
-  ], (v) => {
-    if (!off) v.cpuCount = s.cpuCount;
-    if (!v.dynamicMemory) { v.minMB = v.startupMB; v.maxMB = v.startupMB; }
-    op("PUT", `/api/vms/${encodeURIComponent(vm.id)}/settings`, v, "VM 設定: " + vm.name);
-  }, "保存");
+async function registerVMs() {
+  let list;
+  toast("クラスター未登録の VM を確認中…");
+  try { list = await api("GET", "/api/vms/unclustered"); } catch (e) { toast("確認できませんでした: " + e.message, true); return; }
+  if (!list.length) { toast("クラスター未登録の VM はありません"); return; }
+  formDialog("クラスター未登録の仮想マシンを登録", list.map((v, i) => ({ key: "vm" + i, type: "checkbox", wide: true, readonly: !!v.problem, label: `${v.name} (${v.node}・${JA[v.state] || v.state})${v.problem ? " — 登録できません: " + v.problem : ""}` })), (f) => {
+    const picked = list.filter((v, i) => !v.problem && f["vm" + i]);
+    need(picked.length, "登録する仮想マシンを選んでください");
+    for (const v of picked) op("POST", "/api/vms/register", { node: v.node, id: v.id }, "クラスター登録: " + v.name);
+  }, "登録する");
 }
 
 async function newVSwitch() {
@@ -633,12 +748,13 @@ function startPoll() {
 function showTab(t) {
   if (t === "hosts" || t === "maint") t = "home"; // merged into the home page
   if (!window.hashForce && ((t === "sdn" && !sdnOn) || (t === "dns" && !dnsOn))) t = homeTabId();
-  const inCluster = CLUSTER_PAGES.includes(t) || (uiMode === "tree" && ["storage", "network", "sdn", "oplog", "roles", "dns", "consistency"].includes(t));
+  const inCluster = CLUSTER_PAGES.includes(t) || (uiMode === "tree" && ["storage", "network", "sdn", "oplog", "roles", "dns", "consistency", "images"].includes(t));
   document.body.dataset.page = inCluster ? "cluster" : t;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === t));
   document.querySelectorAll("#tabs2 button").forEach((b) => b.classList.toggle("active", b.dataset.tab === (inCluster ? "cluster" : t)));
   document.querySelectorAll("#canvas > section").forEach((s) => (s.hidden = s.id !== "tab-" + t));
   if (t === "oplog") loadOpLog();
+  if (t === "images" && typeof loadImages === "function") loadImages();
   curTab = t;
 }
 // 上のタブは全モード共通 (Vol2 のタブ)。「クラスター管理」だけ表示モードごとに中身が変わる。
@@ -756,5 +872,6 @@ async function loadOpLog() {
 $("#oplog-reload").addEventListener("click", loadOpLog);
 
 initSettings();
-startSSE();
+// after the later scripts are loaded, so the first data reaches their renderers
+document.addEventListener("DOMContentLoaded", startSSE);
 

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 )
 
-// ClusterRole is a failover cluster role (group) that is not a virtual machine.
+// ClusterRole is a failover cluster role (group), virtual machines included.
 type ClusterRole struct {
 	Name      string   `json:"name"`
 	Type      string   `json:"type"`
@@ -45,8 +45,9 @@ type Extras interface {
 }
 
 const psRoles = `$cp=@{};if($a.cluster){$cp.Cluster=$a.cluster}
-Get-ClusterGroup @cp | Where-Object {$_.GroupType -ne 'VirtualMachine'} | ForEach-Object {$g=$_
-[pscustomobject]@{name=$g.Name;type="$($g.GroupType)";state="$($g.State)";owner="$($g.OwnerNode)";resources=@(Get-ClusterResource -InputObject $g -ErrorAction SilentlyContinue | ForEach-Object {"$($_.Name) ($($_.ResourceType))"})}
+$res=@{};Get-ClusterResource @cp | ForEach-Object {$res["$($_.OwnerGroup)"]+=@("$($_.Name) ($($_.ResourceType))")}
+Get-ClusterGroup @cp | ForEach-Object {$g=$_
+[pscustomobject]@{name=$g.Name;type="$($g.GroupType)";state="$($g.State)";owner="$($g.OwnerNode)";resources=@($res[$g.Name] | Where-Object {$_})}
 }` + jsonTail
 
 const psDNS = `$cp=@{};if($a.cluster){$cp.Cluster=$a.cluster}
@@ -91,12 +92,22 @@ func (p *PowerShell) DNSInfo(ctx context.Context) (DNSInfo, error) {
 }
 
 func (m *Mock) ClusterRoles(context.Context) ([]ClusterRole, error) {
-	return []ClusterRole{
+	roles := []ClusterRole{
 		{Name: "Cluster Group", Type: "ClusterCoreGroup", State: "Online", Owner: "HV-NODE1", Resources: []string{"Cluster Name (Network Name)", "Cluster IP Address (IP Address)"}},
 		{Name: "Available Storage", Type: "AvailableStorage", State: "Offline", Owner: "HV-NODE1", Resources: []string{}},
 		{Name: "SDDC Group", Type: "UnknownGroup", State: "Online", Owner: "HV-NODE2", Resources: []string{"SDDC Management (SDDC Management)"}},
 		{Name: "ClusterAwareUpdating", Type: "GenericService", State: "Online", Owner: "HV-NODE3", Resources: []string{"ClusterAwareUpdating (Generic Service)"}},
-	}, nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, v := range m.vms {
+		state := "Online"
+		if v.State == "Off" || v.State == "Saved" {
+			state = "Offline"
+		}
+		roles = append(roles, ClusterRole{Name: v.Name, Type: "VirtualMachine", State: state, Owner: v.Node, Resources: []string{"Virtual Machine " + v.Name + " (Virtual Machine)"}})
+	}
+	return roles, nil
 }
 
 func (m *Mock) DNSInfo(context.Context) (DNSInfo, error) {

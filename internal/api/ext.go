@@ -243,6 +243,41 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, l)
 }
 
+func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
+	t, err := s.Svc.B.Tree(r.Context(), r.PathValue("node"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) vmConfigGet(w http.ResponseWriter, r *http.Request) {
+	v, err := s.Svc.B.VMConfig(backend.WithVMHint(r.Context(), s.vmHint(r)), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) vmConfigSet(w http.ResponseWriter, r *http.Request) {
+	var c backend.VMChange
+	err := decode(r, &c)
+	if err == nil {
+		err = c.Validate()
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	hint := s.vmHint(r)
+	s.submit(w, r, "vm settings "+hint.Name, func(ctx context.Context) error {
+		return s.Svc.B.ChangeVM(backend.WithVMHint(ctx, hint), id, c)
+	})
+}
+
 func (s *Server) netAdapters(w http.ResponseWriter, r *http.Request) {
 	a, err := s.Svc.B.NetAdapters(r.Context(), r.PathValue("node"))
 	if err != nil {

@@ -9,7 +9,7 @@ import (
 // BrowseRoot is the only tree the file browser may list (cluster shared volumes).
 const BrowseRoot = `C:\ClusterStorage`
 
-// FileEntry is a sub-folder or ISO file.
+// FileEntry is a sub-folder or a file.
 type FileEntry struct {
 	Name   string `json:"name"`
 	Dir    bool   `json:"dir"`

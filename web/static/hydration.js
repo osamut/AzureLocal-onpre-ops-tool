@@ -165,7 +165,7 @@ async function hydrateVM(vm) {
     { key: "cleanFailed", label: "前回失敗した Azure の登録が残っている場合は、削除してからやり直す (念のため VM のバックアップを推奨)", type: "checkbox", value: false, wide: true },
     { section: "🔐 ゲスト OS 資格情報", key: "guestUser", label: "ゲスト管理者ユーザー", value: "Administrator" },
     { key: "guestPassword", label: "ゲスト パスワード", type: "password" },
-    { section: "🖥 ホスト接続 (任意・空欄 = 接続設定を使用)", key: "hostUser", label: "ホスト ユーザー" },
+    { section: "🖥 ホスト接続 (任意・空欄 = このツールを起動したユーザー。毎回入力)", key: "hostUser", label: "ホスト ユーザー" },
     { key: "hostPassword", label: "ホスト パスワード", type: "password" },
     { key: "timeoutSeconds", label: "タイムアウト (秒)", type: "number", min: 60, max: 3600, value: 900 },
     { key: "ack", label: "VM の NIC と IP 設定が変更され、通信が一時的に切れることを理解しました", type: "checkbox", wide: true },

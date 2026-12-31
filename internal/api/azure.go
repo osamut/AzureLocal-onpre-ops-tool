@@ -177,9 +177,6 @@ func (s *Server) hydrationRun(w http.ResponseWriter, r *http.Request) {
 	if h, ok := s.Svc.B.(backend.AzureHost); ok {
 		a := h.HostAccess()
 		p.ClusterName = a.Cluster
-		if p.HostUser == "" {
-			p.HostUser, p.HostPassword = a.User, a.Password
-		}
 	}
 	tok, user, err := s.Az.AccessToken(r.Context())
 	if err != nil {

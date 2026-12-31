@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -17,12 +16,10 @@ type AzureInfo struct {
 	Cluster       string `json:"cluster"`
 }
 
-// HostAccess is how the hydration toolkit reaches the cluster: the cluster (or node) name and the
-// optional account configured for the jump host.
+// HostAccess is how the hydration toolkit reaches the cluster. It carries no account: an operation on
+// one VM uses only what is entered for it (or the signed-in user), never the connection password.
 type HostAccess struct {
-	Cluster  string
-	User     string
-	Password string
+	Cluster string
 }
 
 // AzureHost is implemented by backends that can read the Azure registration of the cluster nodes.
@@ -49,23 +46,11 @@ func (p *PowerShell) AzureDiscover(ctx context.Context) (AzureInfo, error) {
 func (p *PowerShell) HostAccess() HostAccess {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	pw := p.remotePassword
-	if pw == "" {
-		pw = os.Getenv("HVCM_REMOTE_PASSWORD")
-	}
-	host := p.remoteHost
-	if p.Cluster != "" {
-		host = p.Cluster
-	}
+	host := p.Cluster
 	if host == "" {
 		host = p.remoteHost
 	}
-	user := p.remoteUser
-	if pw == "" {
-		// a saved user name without its (never saved) password is unusable: connect as the current user
-		user = ""
-	}
-	return HostAccess{Cluster: strings.TrimSpace(host), User: user, Password: pw}
+	return HostAccess{Cluster: strings.TrimSpace(host)}
 }
 
 func (m *Mock) AzureDiscover(ctx context.Context) (AzureInfo, error) {

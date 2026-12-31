@@ -1,11 +1,13 @@
 package backend
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -50,7 +52,7 @@ func recordScript(ctx context.Context, script string, args any) {
 	if !ok {
 		return
 	}
-	call := ScriptCall{Script: script}
+	call := ScriptCall{Script: scrubScript(script)}
 	if args != nil {
 		if b, err := json.Marshal(args); err == nil {
 			call.Args = redactJSON(b)
@@ -68,7 +70,7 @@ func redactValue(v any) any {
 	case map[string]any:
 		for k, x := range t {
 			if secretKey.MatchString(k) {
-				t[k] = "***"
+				delete(t, k)
 			} else {
 				t[k] = redactValue(x)
 			}
@@ -84,7 +86,32 @@ func redactValue(v any) any {
 var secretText = regexp.MustCompile(`(?i)((?:pass(?:word)?|secret|token|credential|apikey)\w*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)`)
 
 // RedactText masks "password=..."-style fragments in free text such as error messages.
-func RedactText(s string) string { return secretText.ReplaceAllString(s, "${1}***") }
+func RedactText(s string) string { return secretText.ReplaceAllString(s, "") }
+
+// credentialLine matches script lines that handle a password.
+var credentialLine = regexp.MustCompile(`(?i)password|\$pass\b|ncPass|SecureString|pscredential`)
+
+// scrubScript removes everything about passwords from a script before it is logged.
+func scrubScript(script string) string {
+	lines := strings.Split(strings.ReplaceAll(script, psNCAuth, ""), "\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		if !credentialLine.MatchString(l) {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func scrubRecord(r *OpRecord) {
+	r.Error = RedactText(r.Error)
+	for i := range r.Scripts {
+		r.Scripts[i].Script = scrubScript(r.Scripts[i].Script)
+		if len(r.Scripts[i].Args) > 0 {
+			r.Scripts[i].Args = redactJSON(r.Scripts[i].Args)
+		}
+	}
+}
 
 func redactJSON(b []byte) json.RawMessage {
 	var v any
@@ -120,15 +147,20 @@ func NewOpLog(dir string) *OpLog {
 		if err != nil {
 			continue
 		}
-		start := 0
-		for i := 0; i <= len(b); i++ {
-			if i == len(b) || b[i] == '\n' {
-				var r OpRecord
-				if i > start && json.Unmarshal(b[start:i], &r) == nil {
-					l.entries = append(l.entries, r)
-				}
-				start = i + 1
+		var clean []byte
+		for _, line := range bytes.Split(b, []byte("\n")) {
+			var r OpRecord
+			if json.Unmarshal(line, &r) != nil {
+				continue
 			}
+			scrubRecord(&r)
+			l.entries = append(l.entries, r)
+			if out, err := json.Marshal(r); err == nil {
+				clean = append(append(clean, out...), '\n')
+			}
+		}
+		if !bytes.Equal(clean, b) {
+			_ = os.WriteFile(f, clean, 0o600)
 		}
 	}
 	if len(l.entries) > maxOpEntries {

@@ -166,20 +166,14 @@ func TestRemoteExecutorRejectsBadInput(t *testing.T) {
 	}
 }
 
-func TestHostAccessDropsUserWithoutPassword(t *testing.T) {
-	t.Setenv("HVCM_REMOTE_PASSWORD", "")
+// The connection password must not be handed to operations on a single VM.
+func TestHostAccessCarriesNoAccount(t *testing.T) {
 	p := &PowerShell{Exec: &fakeExec{out: "[]"}}
-	if err := p.SetConfig(Config{Cluster: "C1", RemoteUser: `LAB\admin`}, ""); err != nil {
+	if err := p.SetConfig(Config{Cluster: "C1", RemoteHost: "OnpreDC", RemoteUser: `LAB\admin`}, "secret"); err != nil {
 		t.Fatal(err)
 	}
-	if a := p.HostAccess(); a.User != "" || a.Password != "" || a.Cluster != "C1" {
-		t.Fatalf("access %q %q", a.User, a.Cluster)
-	}
-	if err := p.SetConfig(Config{Cluster: "C1", RemoteUser: `LAB\admin`}, "secret"); err != nil {
-		t.Fatal(err)
-	}
-	if a := p.HostAccess(); a.User != `LAB\admin` || a.Password != "secret" {
-		t.Fatalf("access user %q", a.User)
+	if a := p.HostAccess(); a != (HostAccess{Cluster: "C1"}) {
+		t.Fatalf("access %+v", a.Cluster)
 	}
 }
 

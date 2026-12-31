@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Executor runs a PowerShell script. Arguments are delivered as JSON through the
@@ -301,8 +302,8 @@ Move-ClusterVirtualMachineRole -Name $f.name -Node $a.dest -MigrationType Live @
 const psQuickMigrate = psFindVM + `
 Move-ClusterVirtualMachineRole -Name $f.name -Node $a.dest -MigrationType Quick @cp | Out-Null;'{}'`
 
-const psCreateVM = `$ErrorActionPreference='Stop'
-$mac=$null;$inst=$null
+// psNCNic creates the Network Controller interface for $a.spec.vnet and sets $mac/$inst.
+const psNCNic = `$mac=$null;$inst=$null
 if($a.spec.vnet){
 $mac='00155D'+('{0:X6}' -f (Get-Random -Maximum 16777216));$nid=[guid]::NewGuid().ToString()
 $ipc=@{subnet=@{resourceRef="/virtualNetworks/$($a.spec.vnet)/subnets/$($a.spec.vsubnet)"};privateIPAllocationMethod='Dynamic'}
@@ -333,8 +334,19 @@ try{$r=& $put $ipc}catch{throw ("$($_.ErrorDetails.Message) $($_.Exception.Messa
 }
 $inst=$r.properties.instanceId;if(-not $inst){$inst=$nid}
 }
-Invoke-Command -ComputerName $a.node -ScriptBlock{param($s,$mac,$inst)
+`
+
+const psCreateVM = `$ErrorActionPreference='Stop'
+if($a.spec.diskSource -eq 'existing'){
+$cpu=@{};if($a.cluster){$cpu.Cluster=$a.cluster}
+$up=@(Get-ClusterNode @cpu | Where-Object {$_.State -eq 'Up'} | ForEach-Object {$_.Name})
+$hit=Invoke-Command -ComputerName $up -ScriptBlock ` + psUsedDisks + ` | Where-Object {$_.path -eq $a.spec.diskPath} | Select-Object -First 1
+if($hit){throw "CONFLICT: the disk is already used by $($hit.vm) on $($hit.node)"}}
+` + psNCNic + `Invoke-Command -ComputerName $a.node -ScriptBlock{param($s,$mac,$inst)
 $ErrorActionPreference='Stop'
+` + psImageHelpers + `
+if($s.diskSource -eq 'image' -and -not (Test-ImageFolder (Split-Path $s.diskPath -Parent))){throw "NOTFOUND: $($s.diskPath) is not an image"}
+if($s.diskSource -eq 'existing' -and (Test-ImageFolder (Split-Path $s.diskPath -Parent))){throw "CONFLICT: an image cannot be attached directly; choose it as an image so it is copied"}
 if(Get-VM -Name $s.name -ErrorAction SilentlyContinue){throw "CONFLICT: $($s.name)"}
 $path=$s.path
 if(-not $path){$csv=Get-ClusterSharedVolume | Where-Object {$_.SharedVolumeInfo[0].FriendlyVolumeName -notmatch 'Infrastructure'} | Sort-Object {$_.OwnerNode.Name -ne $env:COMPUTERNAME} | Select-Object -First 1;if($csv){$path=$csv.SharedVolumeInfo[0].FriendlyVolumeName}else{$path=(Get-VMHost).VirtualMachinePath}}
@@ -342,18 +354,42 @@ if($path -match 'Infrastructure'){throw "BADREQUEST: Infrastructure volumes are 
 $sw=$s.switch;if(-not $sw){$sw=(Get-VMSwitch | Select-Object -First 1).Name}
 if(-not $sw){throw "no virtual switch on $env:COMPUTERNAME"}
 $dir=Join-Path $path $s.name
-$vhd=Join-Path $dir ($s.name+'.vhdx')
-if(Test-Path -LiteralPath $dir){
+$fmt='vhdx';if($s.diskSource -eq 'image'){$fmt=Get-DiskFormat $s.diskPath}
+$vhd=Join-Path $dir ($s.name+'.'+$fmt)
+if($s.diskSource -in 'existing','image' -and -not (Test-Path -LiteralPath $s.diskPath -PathType Leaf)){throw "NOTFOUND: $($s.diskPath)"}
+if($s.diskSource -ne 'existing' -and (Test-Path -LiteralPath $dir)){
 if(-not $s.overwrite){throw "STORAGE_EXISTS: $dir"}
 if((Split-Path -Leaf $dir) -ne $s.name -or $dir -match 'Infrastructure'){throw "BADREQUEST: refusing to delete $dir"}
 Remove-Item -LiteralPath $dir -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-New-VHD -Path $vhd -SizeBytes ([int64]$s.diskGB*1GB) -Dynamic | Out-Null
-$vm=New-VM -Name $s.name -Generation 2 -MemoryStartupBytes ([int64]$s.memoryMB*1MB) -VHDPath $vhd -Path $path -SwitchName $sw
+$vm=$null;$gen=2
+try{
+if($s.diskSource -eq 'existing'){$vhd=$s.diskPath;$fmt=Get-DiskFormat $vhd}
+elseif($s.diskSource -eq 'image'){Copy-Item -LiteralPath $s.diskPath -Destination $vhd}
+else{New-VHD -Path $vhd -SizeBytes ([int64]$s.diskGB*1GB) -Dynamic | Out-Null}
+if($s.diskSource -in 'existing','image'){
+# an MBR disk needs a generation 1 VM; a generation 2 VM cannot use the VHD format
+$style=''
+try{$d=Mount-VHD -Path $vhd -ReadOnly -NoDriveLetter -Passthru | Get-Disk;$style="$($d.PartitionStyle)"}catch{if($fmt -eq 'vhd'){throw "CONFLICT: the disk could not be read: $($_.Exception.Message)"}}
+finally{Dismount-VHD -Path $vhd -ErrorAction SilentlyContinue}
+if($style -eq 'MBR'){$gen=1}
+elseif($fmt -eq 'vhd'){
+$new=Join-Path $dir ($s.name+'.vhdx')
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Convert-VHD -Path $vhd -DestinationPath $new -VHDType Dynamic
+if($s.diskSource -eq 'image'){Remove-Item -LiteralPath $vhd -Force}
+$vhd=$new}}
+$vm=New-VM -Name $s.name -Generation $gen -MemoryStartupBytes ([int64]$s.memoryMB*1MB) -VHDPath $vhd -Path $path -SwitchName $sw
+}catch{if(-not $vm -and $s.diskSource -eq 'image'){Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue};throw}
+if($gen -eq 2 -and $s.diskSource -in 'existing','image' -and -not $s.iso){Set-VMFirmware -VM $vm -FirstBootDevice (Get-VMHardDiskDrive -VM $vm | Select-Object -First 1)}
+# Linux does not start with the Windows secure boot template
+if($gen -eq 2 -and $s.diskSource -eq 'image' -and (Get-Meta (Split-Path $s.diskPath -Parent)).os[[IO.Path]::GetFileNameWithoutExtension($s.diskPath)] -eq 'linux'){Set-VMFirmware -VM $vm -SecureBootTemplate MicrosoftUEFICertificateAuthority}
 Set-VMProcessor -VM $vm -Count $s.cpuCount
 if($s.vlanId -gt 0){Set-VMNetworkAdapterVlan -VMName $s.name -Access -VlanId $s.vlanId}
-if($s.iso){$d=Add-VMDvdDrive -VM $vm -Path $s.iso -Passthru;Set-VMFirmware -VM $vm -FirstBootDevice $d}
+if($s.iso){
+if($gen -eq 2){$d=Add-VMDvdDrive -VM $vm -Path $s.iso -Passthru;Set-VMFirmware -VM $vm -FirstBootDevice $d}
+else{if(Get-VMDvdDrive -VM $vm){Get-VMDvdDrive -VM $vm | Select-Object -First 1 | Set-VMDvdDrive -Path $s.iso}else{Add-VMDvdDrive -VM $vm -Path $s.iso};Set-VMBios -VM $vm -StartupOrder CD,IDE,LegacyNetworkAdapter,Floppy}}
 if($mac){
 Set-VMNetworkAdapter -VMName $s.name -StaticMacAddress $mac
 Set-VMNetworkAdapterIsolation -VMName $s.name -IsolationMode Vlan -AllowUntaggedTraffic $true
@@ -500,6 +536,12 @@ func (p *PowerShell) CreateVM(ctx context.Context, s VMSpec) error {
 	}
 	if s.VNet != "" && p.ncURI() == "" {
 		return badRequest("SDN is disabled: enable SDN in the connection settings to attach a virtual network")
+	}
+	if s.DiskSource == DiskImage {
+		// copying an image can outlive the normal job limit
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 4*time.Hour)
+		defer cancel()
 	}
 	_, err := p.runNC(ctx, psCreateVM, map[string]any{"node": s.Node, "spec": s, "uri": p.ncURI()})
 	return err

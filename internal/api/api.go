@@ -75,6 +75,20 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("GET /api/sdn/status", func(w http.ResponseWriter, r *http.Request) { s.section(w, r, service.SecNC) })
 	mux.HandleFunc("POST /api/vms", s.vmCreate)
+	mux.HandleFunc("POST /api/vms/{id}/clone", s.vmClone)
+	mux.HandleFunc("POST /api/vms/{id}/image", s.vmImage)
+	mux.HandleFunc("GET /api/images", s.imageList)
+	mux.HandleFunc("POST /api/images/folders", s.imageFolderAdd)
+	mux.HandleFunc("POST /api/images/folders/remove", s.imageFolderRemove)
+	mux.HandleFunc("POST /api/images/update", s.imageUpdate)
+	mux.HandleFunc("GET /api/isos", s.isoList)
+	mux.HandleFunc("POST /api/isos/folders", s.isoFolderAdd)
+	mux.HandleFunc("POST /api/isos/folders/remove", s.isoFolderRemove)
+	mux.HandleFunc("POST /api/isos/update", s.isoRename)
+	mux.HandleFunc("POST /api/isos/delete", s.isoDelete)
+	mux.HandleFunc("POST /api/images/delete", s.imageDelete)
+	mux.HandleFunc("GET /api/vms/unclustered", s.vmUnclustered)
+	mux.HandleFunc("POST /api/vms/register", s.vmRegister)
 	mux.HandleFunc("DELETE /api/vms/{id}", s.vmDelete)
 	mux.HandleFunc("POST /api/vms/{id}/console", s.vmConsole)
 	mux.HandleFunc("GET /api/vms/{id}/console.rdp", s.vmRDP)
@@ -95,6 +109,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/vmperf", s.vmPerf)
 	mux.HandleFunc("POST /api/vms/{id}/disks", s.vmAddDisk)
 	mux.HandleFunc("GET /api/hosts/{node}/files", s.browse)
+	mux.HandleFunc("GET /api/hosts/{node}/tree", s.tree)
+	mux.HandleFunc("GET /api/vms/{id}/config", s.vmConfigGet)
+	mux.HandleFunc("PUT /api/vms/{id}/config", s.vmConfigSet)
 	mux.HandleFunc("POST /api/vswitches", s.vswitchCreate)
 	mux.HandleFunc("DELETE /api/vswitches/{node}/{name}", s.vswitchDelete)
 	mux.HandleFunc("GET /api/sdn/{kind}", s.sdnList)
@@ -352,7 +369,7 @@ func (s *Server) vmPower(w http.ResponseWriter, r *http.Request) {
 	}, vmSections...)
 }
 
-var vmSections = []string{service.SecVMs, service.SecNodes, service.SecCSVs}
+var vmSections = []string{service.SecVMs, service.SecNodes, service.SecCSVs, service.SecRoles}
 
 // vmHint returns the cached node/name of the VM so the backend can skip a cluster-wide search.
 func (s *Server) vmHint(r *http.Request) backend.VM {

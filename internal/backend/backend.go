@@ -101,7 +101,7 @@ func ValidKind(k string) bool {
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrBadRequest = errors.New("bad request")
-	ErrConflict   = errors.New("already exists")
+	ErrConflict   = errors.New("conflict")
 )
 
 func badRequest(format string, a ...any) error {
@@ -129,6 +129,21 @@ type Backend interface {
 	Topology(ctx context.Context) (Topology, error)
 	VMPerf(ctx context.Context) ([]VMPerf, error)
 	CreateVM(ctx context.Context, spec VMSpec) error
+	CloneVM(ctx context.Context, vmID string, spec CloneSpec) error
+	Images(ctx context.Context) (ImageLibrary, error)
+	Tree(ctx context.Context, node string) ([]TreeEntry, error)
+	AddImageFolders(ctx context.Context, paths []string) error
+	RemoveImageFolder(ctx context.Context, path string) error
+	CreateImage(ctx context.Context, vmID string, spec ImageSpec) error
+	UpdateImage(ctx context.Context, path, name, os string) error
+	DeleteImage(ctx context.Context, path string) error
+	ISOs(ctx context.Context) (ISOLibrary, error)
+	AddISOFolders(ctx context.Context, paths []string) error
+	RemoveISOFolder(ctx context.Context, path string) error
+	RenameISO(ctx context.Context, path, name string) error
+	DeleteISO(ctx context.Context, path string) error
+	UnclusteredVMs(ctx context.Context) ([]UnclusteredVM, error)
+	RegisterVM(ctx context.Context, node, vmID string) error
 	DeleteVM(ctx context.Context, vmID string, deleteFiles bool) error
 	AddVMDisk(ctx context.Context, vmID string, d DiskSpec) error
 	VMPower(ctx context.Context, vmID, action string) error
@@ -150,6 +165,8 @@ type Backend interface {
 	SetHostSettings(ctx context.Context, h HostSettings) error
 	VMSettings(ctx context.Context, vmID string) (VMSettings, error)
 	SetVMSettings(ctx context.Context, vmID string, v VMSettings) error
+	VMConfig(ctx context.Context, vmID string) (VMConfig, error)
+	ChangeVM(ctx context.Context, vmID string, c VMChange) error
 	NetAdapters(ctx context.Context, node string) ([]NetAdapter, error)
 	BrowseFiles(ctx context.Context, node, dir string) (Listing, error)
 	FindISOs(ctx context.Context, node string) ([]FileEntry, error)

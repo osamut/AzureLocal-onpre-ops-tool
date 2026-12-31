@@ -119,15 +119,18 @@ function vmOps(v) {
 
 
 const ldBox = (txt) => `<div class="ldbox"><i class="spin"></i>${txt}</div>`;
-// クラスターの役割 (VM 以外): ビジュアル / シンプル / ツリーの各画面にある .js-roles へ同じ表を描く
+// クラスターの役割: ビジュアル / シンプル / ツリーの各画面にある .js-roles へ同じ表を描く
 function drawRoles() {
   const rs = state.data.roles;
   const sr = document.getElementById("sn-res"); if (sr) sr.textContent = rs ? rs.length : "…";
   document.querySelectorAll(".js-roles").forEach((el) => {
     if (!rs) { el.innerHTML = ldBox("クラスターの役割を読み込み中…"); return; }
-    el.replaceChildren(dense(["役割 (グループ)", "種類", "状態", "所有ノード", "リソース"], rs, (r) =>
-      h("tr", {}, cell(r.name), cell(r.type), cell(st(r.state)), cell(r.owner || "-"), h("td", { class: "rlist", title: (r.resources || []).join("\n") }, (r.resources || []).join(", ") || "-")),
-      `<div class="empty">VM 以外の役割はありません</div>`));
+    // 仮想マシンを先頭にまとめ、名前順で並べる
+    const isVM = (r) => r.type === "VirtualMachine";
+    const rows = [...rs].sort((a, b) => isVM(b) - isVM(a) || a.name.localeCompare(b.name));
+    el.replaceChildren(dense(["役割 (グループ)", "種類", "状態", "所有ノード", "リソース"], rows, (r) =>
+      h("tr", {}, cell(r.name), cell(isVM(r) ? "仮想マシン" : r.type), cell(st(r.state)), cell(r.owner || "-"), h("td", { class: "rlist", title: (r.resources || []).join("\n") }, (r.resources || []).join(", ") || "-")),
+      `<div class="empty">役割はありません</div>`));
   });
 }
 

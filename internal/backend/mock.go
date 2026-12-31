@@ -10,21 +10,26 @@ import (
 
 // Mock is an in-memory Backend with seeded data; it works without Hyper-V.
 type Mock struct {
-	mu    sync.RWMutex
-	nodes []Node
-	vms   []VM
-	csvs  []CSV
-	sdn   map[string]map[string]Resource
-	vsw   []VSwitch
-	hosts map[string]HostSettings
-	vmset map[string]VMSettings
-	tick  int
-	extra map[string][]VMDisk
-	led   map[string]bool
+	mu         sync.RWMutex
+	nodes      []Node
+	vms        []VM
+	images     []Image
+	folders    []string
+	isoChanged map[string]string
+	isoFolders []string
+	configs    map[string]VMConfig
+	csvs       []CSV
+	sdn        map[string]map[string]Resource
+	vsw        []VSwitch
+	hosts      map[string]HostSettings
+	vmset      map[string]VMSettings
+	tick       int
+	extra      map[string][]VMDisk
+	led        map[string]bool
 }
 
 func NewMock() *Mock {
-	m := &Mock{sdn: map[string]map[string]Resource{}, hosts: map[string]HostSettings{}, vmset: map[string]VMSettings{}, led: map[string]bool{}}
+	m := &Mock{sdn: map[string]map[string]Resource{}, hosts: map[string]HostSettings{}, vmset: map[string]VMSettings{}, configs: map[string]VMConfig{}, led: map[string]bool{}}
 	for _, k := range SDNKinds {
 		m.sdn[k] = map[string]Resource{}
 	}

@@ -52,7 +52,8 @@ func TestRefreshPublishesOnlyChanges(t *testing.T) {
 	m.VMPower(ctx, "vm-01", "stop")
 	s.cache.InvalidateAll()
 	changed := s.Refresh(ctx)
-	if len(changed) != 1 || changed[0] != SecVMs {
+	// a VM's power state also shows in its cluster role
+	if len(changed) != 2 || changed[0] != SecVMs || changed[1] != SecRoles {
 		t.Fatalf("changed = %v", changed)
 	}
 	select {

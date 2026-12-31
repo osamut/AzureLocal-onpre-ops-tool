@@ -120,3 +120,80 @@ button:disabled{cursor:not-allowed}.cfg button[type=submit]:disabled{background:
 .cfg label.ackbox.on{border-color:var(--ok);background:#e9f6ec}
 .cfg label.ackbox[hidden]{display:none}
 .cfg .cfgnote.prewrap{white-space:pre-line;line-height:1.7}
+
+.cfg .radios{display:flex;gap:18px;flex-wrap:wrap}.cfg .radios label{display:flex;align-items:center;gap:6px}.cfg label[hidden]{display:none}.fitem.imgrow{display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:default}
+.cfg .radios input{width:auto;margin:0}.cfg .radios label{white-space:nowrap}.fitem.imgrow button{white-space:nowrap;flex:none}
+input.secret{-webkit-text-security:disc}
+.imgpanel{background:#fff;border:1px solid #dbe3ec;border-radius:8px;padding:12px 14px;margin-bottom:16px}.imgpanel h3{margin:0;font-size:15px}.imgpanel table{width:100%}.imgpanel td.act{white-space:nowrap}.imgpanel td.act button{margin-right:6px}.imgnew{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}.imgnew input{min-width:260px;padding:4px 8px}
+body #tabs2 button{padding-left:9px;padding-right:9px}
+.fitem.pick{display:flex;align-items:center;gap:8px}.cfg .fitem.pick input{width:auto;flex:none;margin:0}
+
+/* dialogs: equal columns, equal control heights */
+dialog form.cfg.two{min-width:640px;max-width:680px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+dialog form.cfg label{align-content:start}
+dialog form.cfg input:not([type=checkbox]):not([type=radio]),dialog form.cfg select:not([multiple]){box-sizing:border-box;width:100%;height:36px}
+.cfg .radios{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.cfg .radios label{display:flex;flex-direction:row;align-items:center;gap:10px;padding:9px 12px;border:1px solid #d5dde6;border-radius:8px;cursor:pointer;white-space:nowrap}
+.cfg .radios label:has(input:checked){border-color:#0078d4;background:#eef6fd;box-shadow:inset 3px 0 0 #0078d4;font-weight:600}
+.browserow{display:flex;gap:8px}.browserow input{flex:1;min-width:0}.browserow button{flex:none;height:36px;white-space:nowrap}
+
+/* image library */
+.imghero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:18px 22px;border-radius:14px;color:#fff;background:linear-gradient(120deg,#0b5cad,#0078d4 55%,#2a9d8f)}
+.imghero h2{margin:0;font-size:20px}.imghero p{margin:4px 0 0;opacity:.9;font-size:13px}
+.imgstats{display:flex;gap:10px}.imgstats div{display:grid;text-align:center;min-width:96px;padding:8px 12px;border-radius:10px;background:#ffffff26}.imgstats b{font-size:20px}.imgstats small{font-size:11px;opacity:.9}
+.imgbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}.imgbar .legend{flex:1}
+.imgkinds{display:flex;gap:10px}
+.imgkinds button{display:grid;grid-template-columns:auto auto;column-gap:10px;align-items:center;text-align:left;padding:8px 18px;border:2px solid #dbe3ec;border-radius:12px;background:#fff;cursor:pointer}
+.imgkinds button i{grid-row:1/3;font-style:normal;font-size:24px}.imgkinds button small{color:#6b7785;font-size:11px}
+.imgkinds button.active{border-color:#0078d4;background:#eef6fd;box-shadow:0 3px 10px #0078d433}
+.imgfolders{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.imgfolder{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid #dbe3ec;border-radius:10px;background:#fff}
+.imgfolder i{font-style:normal;font-size:20px}.imgfolder div{display:grid}.imgfolder small{color:#6b7785;font-size:11px}
+.imgfolder button.x{border:0;background:none;color:#8a94a0;cursor:pointer;font-size:16px}
+button.imgfolder.add{border-style:dashed;color:#0b5cad;cursor:pointer;min-height:48px}
+.imgtools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.imgtools input{min-width:240px;padding:6px 10px}.imgtools select{padding:5px}
+.imgtools .seg button.active{background:#0078d4;color:#fff}
+.imghint{margin:-4px 0 12px}
+.imgcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.imgcard{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid #dbe3ec;border-top:4px solid #9aa6b2;border-radius:12px;background:#fff;box-shadow:0 2px 6px #0000000d}
+.imgcard:hover{box-shadow:0 6px 18px #0000001f}.imgcard.os-windows{border-top-color:#0078d4}.imgcard.os-linux{border-top-color:#e8871e}
+.imghead{display:flex;gap:10px;align-items:center}.imghead i{font-style:normal;font-size:28px}.imghead div{display:grid;flex:1;min-width:0}
+.imghead b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.imghead small{color:#6b7785;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imgtag{padding:2px 8px;border-radius:999px;background:#eef2f6;font-size:11px;font-weight:700}
+.imgcard dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:12px}.imgcard dt{color:#6b7785}.imgcard dd{margin:0;text-align:right}
+.imgact{display:flex;gap:6px;margin-top:auto}.imgact button{flex:1;white-space:nowrap}
+dialog form.cfg div.wide{grid-column:1/-1}
+dialog form.cfg .browserow button.browse{margin:0;align-self:stretch}
+body button.tbtn.js-register,body .s1h button.tbtn.js-register,body .rolebox h4 button.tbtn.js-register{margin-left:20px;padding:4px 12px;font-size:12px;font-weight:400;line-height:1.5;border-radius:999px;vertical-align:middle}
+
+.imgsec{margin:0 0 22px;padding:14px 16px;border:1px solid #dbe3ec;border-radius:14px;background:#f8fafc}.imgsechead{display:flex;align-items:center;gap:10px;margin-bottom:12px}.imgsechead i{font-style:normal;font-size:24px}.imgsechead h3{margin:0;font-size:17px}.imgsechead small{color:#6b7785}.imgbar .legend{flex:1}
+
+/* VM settings, laid out like Hyper-V Manager */
+dialog.vmset{width:min(1040px,96vw);max-width:96vw;height:min(760px,92vh);padding:14px 18px;box-sizing:border-box}
+dialog.vmset[open]{display:flex;flex-direction:column;gap:10px}
+.vmset h3{margin:0;font-size:16px;color:#0b5cad;border-bottom:2px solid #0078d4;padding-bottom:8px}
+.vmset button{padding:5px 12px;border:1px solid #c5ced8;border-radius:6px;background:#fff;cursor:pointer}
+.vmset button.primary{background:#0078d4;border-color:#0078d4;color:#fff}.vmset button.danger{color:#b42318;border-color:#e3b4af}
+.vmmain{display:grid;grid-template-columns:290px 1fr;gap:12px;flex:1;min-height:0}
+.vmnav{overflow:auto;border:1px solid #dbe3ec;border-radius:8px;background:#f8fafc;padding:6px}
+.vmgroup{margin:8px 6px 4px;font-weight:700;font-size:12px;color:#0b5cad}
+.vmset button.vmitem{display:flex;gap:8px;align-items:center;width:100%;padding:5px 8px;border:0;border-radius:6px;background:none;text-align:left}
+.vmset button.vmitem.sub{padding-left:28px}.vmset button.vmitem:hover{background:#eaf2fb}.vmset button.vmitem.active{background:#d8e9fa;box-shadow:inset 3px 0 0 #0078d4}
+.vmitem i{font-style:normal;width:20px;text-align:center}.vmitem span{display:grid;min-width:0}.vmitem b{font-size:13px;font-weight:600}
+.vmitem small{font-size:11px;color:#6b7785;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vmbody{overflow:auto;padding:2px 10px 10px;display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.vmbody>*{flex:none}.vmbody h4{margin:0;font-size:15px}.vmbody p{margin:0}
+.vmbody>button{align-self:flex-start}
+.vmbody fieldset{border:1px solid #dbe3ec;border-radius:8px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.vmbody legend{font-weight:600;font-size:13px;padding:0 6px}
+.vmrow{display:grid;grid-template-columns:240px 1fr;gap:4px 12px;align-items:center;font-size:13px}
+.vmrow>small{grid-column:2;color:#6b7785;font-size:11px}
+.vmrow input,.vmrow select,.vmrow textarea{box-sizing:border-box;width:100%;padding:5px 8px;border:1px solid #c5ced8;border-radius:6px;font:inherit}
+.vmchk{display:flex;gap:8px;align-items:center;font-size:13px}.vmchk input{width:16px;height:16px;margin:0}
+.vmnote{padding:6px 10px;border-radius:6px;background:#fff8e1;border:1px solid #f0d58c;font-size:12px}.vminfo{font-size:12px;color:#566472}
+.vmadd{display:flex;gap:10px;flex-wrap:wrap}.vmset .vmadd button{padding:10px 14px}
+.vmboot{margin:0;padding-left:22px}.vmboot li{margin:4px 0}.vmboot li span{display:inline-block;min-width:360px}.vmset .vmboot button{padding:1px 8px;margin-left:4px}
+.vmfoot{display:flex;gap:8px;align-items:center}.vmfoot span{flex:1}
+.vmset button:disabled,.vmset input:disabled,.vmset select:disabled{opacity:.5;cursor:not-allowed}.vmbody fieldset>button{align-self:flex-start}
+header h1{display:flex;align-items:center;gap:9px}header h1 img{display:block;flex:none}
+.vmbody[inert]{opacity:.6}

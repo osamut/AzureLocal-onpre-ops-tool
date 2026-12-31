@@ -22,6 +22,9 @@ type VMSpec struct {
 	VSubnet   string `json:"vsubnet"`
 	IP        string `json:"ipAddress"` // optional static IP inside VSubnet
 	Overwrite bool   `json:"overwrite"` // delete a leftover <path>\<name> folder before creating
+	// DiskSource is DiskNew (default), DiskExisting or DiskImage; DiskPath is used by the last two.
+	DiskSource string `json:"diskSource"`
+	DiskPath   string `json:"diskPath"`
 }
 
 var vmNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$`)
@@ -39,8 +42,24 @@ func (s VMSpec) Validate() error {
 	if s.MemoryMB < 256 || s.MemoryMB > 4*1024*1024 {
 		return badRequest("memory must be 256 MB - 4 TB")
 	}
-	if s.DiskGB < 1 || s.DiskGB > 65536 {
-		return badRequest("disk must be 1-65536 GB")
+	if strings.EqualFold(s.Name, ImageDirName) {
+		return badRequest("%s is reserved for the image folder", ImageDirName)
+	}
+	switch s.DiskSource {
+	case "", DiskNew:
+		if s.DiskGB < 1 || s.DiskGB > 65536 {
+			return badRequest("disk must be 1-65536 GB")
+		}
+	case DiskExisting:
+		if err := checkExistingDisk(s.DiskPath); err != nil {
+			return err
+		}
+	case DiskImage:
+		if err := CheckImagePath(s.DiskPath); err != nil {
+			return err
+		}
+	default:
+		return badRequest("unknown disk source")
 	}
 	if s.VLANID < 0 || s.VLANID > 4094 {
 		return badRequest("VLAN ID must be 0-4094")

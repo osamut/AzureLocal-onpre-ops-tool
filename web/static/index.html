@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Azure Local オンプレ運用支援ツール 統合版</title>
+<title>Azure Local オンプレ運用支援ツール</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="v2.css">
 <link rel="stylesheet" href="v3.css">
@@ -11,7 +12,7 @@
 </head>
 <body data-ui="hier" data-sdn="0">
 <header>
-  <h1>Azure Local オンプレ運用支援ツール <small>統合版</small></h1>
+  <h1><img src="favicon.svg" alt="" width="26" height="26">Azure Local オンプレ運用支援ツール</h1>
   <nav id="tabs2"></nav>
   <label class="uimode" title="画面の見せ方を切り替えます (内部の動作は同じです)">表示
     <select id="ui-mode">
@@ -30,7 +31,8 @@
       <button data-tab="csv"><span class="ni">🗄</span>CSV の状態と所有ノード</button>
       <button data-tab="storage"><span class="ni">💽</span>ストレージ</button>
       <button data-tab="network"><span class="ni">🔌</span>ネットワーク (ATC / HUD)</button>
-      <button data-tab="roles"><span class="ni">⚙</span>クラスターの役割 (VM 以外)</button>
+      <button data-tab="roles"><span class="ni">⚙</span>クラスターの役割</button>
+      <button data-tab="images"><span class="ni">💿</span>イメージ管理</button>
       <button data-tab="dns"><span class="ni">🌐</span>DNS</button>
       <button data-tab="sdn"><span class="ni">🧩</span>SDN</button></div>
     <div class="grp"><div class="gh">管理</div>
@@ -42,7 +44,7 @@
     <section id="tab-cluster" hidden>
       <div class="tool"><span class="legend">色 = 論理ネットワーク (VLAN)。線 = 物理 NIC と論理ネットワークの接続。      左クリック = 詳細 / 右クリック = 操作メニュー。</span><span style="flex:1"></span><label class="legend">VM の幅 <input type="range" id="vm-w" min="120" max="360" step="10" value="180" style="vertical-align:middle;width:120px"></label> <button class="tbtn js-newvm">＋ 仮想マシンを作成</button> <select class="vm-group" title="グループ化"><option value="none">グループなし</option><option value="net">ネットワーク別</option></select></div>
       <div class="cluster"><div class="cframe"><div class="cbody" id="cbody"><svg id="links"></svg><div class="nodes" id="cnodes"><div class="empty loading">読み込み中…</div></div><div id="netzone"></div></div></div>
-        <div class="rolebox compact"><h4>クラスターの役割 <small class="legend">仮想マシン以外</small></h4><div class="js-roles"></div></div>
+        <div class="rolebox compact"><h4>クラスターの役割 <button class="tbtn js-register" title="Hyper-V だけに作成した VM をクラスターに登録します">仮想マシンをクラスターに登録…</button></h4><div class="js-roles"></div></div>
         <div class="cbase"><svg viewBox="0 0 40 40"><g stroke="#8fb4e0" stroke-width="2.2" fill="none"><path d="M20 6 L33 13.5 L33 26.5 L20 34 L7 26.5 L7 13.5 Z"/><path d="M20 6 L20 20 L33 26.5 M20 20 L7 26.5"/></g><g fill="#fff"><rect x="16" y="2" width="8" height="8"/><rect x="29" y="10" width="8" height="8"/><rect x="3" y="10" width="8" height="8"/><rect x="29" y="24" width="8" height="8"/><rect x="3" y="24" width="8" height="8"/><rect x="16" y="30" width="8" height="8"/></g></svg>
           <b id="cbname">Hyper-V クラスター</b><span class="pill" id="csum"></span><span style="flex:1"></span><button class="tbtn" id="cmenu">クラスター操作 ▴</button></div></div>
     </section>
@@ -51,7 +53,7 @@
       <div class="s1clu">🖧 クラスター: <b class="js-cname"></b></div>
       <h2 id="s1-nodes" class="s1h c-node"><i>🖥️</i>ノード <small class="legend">クラスターを構成する物理サーバー</small><b class="s1cnt" id="sn-nodes">…</b></h2><div id="s-nodes"><div class="empty loading">読み込み中…</div></div>
       <h2 id="s1-vms" class="s1h c-vm"><i>🧊</i>仮想マシン <button class="primary js-newvm">+ 仮想マシンの作成</button> <button class="js-refresh">↻ 更新</button> <span class="seg" id="s-vm-mode"><button data-mode="simple">簡易</button><button data-mode="detail">詳細</button></span> <small id="s-vm-hint"></small> <select class="vm-group" title="グループ化"><option value="none">グループなし</option><option value="net">ネットワーク別</option></select><b class="s1cnt" id="sn-vms">…</b></h2><div id="s-vms"><div class="empty loading">読み込み中…</div></div>
-      <h2 id="s1-res" class="s1h c-res"><i>🧩</i>クラスターリソース <small class="legend">VM 以外の役割 (ファイルサーバー・クラスターコア・サービスなど)</small><b class="s1cnt" id="sn-res">…</b></h2><div class="js-roles"></div>
+      <h2 id="s1-res" class="s1h c-res"><i>🧩</i>クラスターの役割 <small class="legend">仮想マシン・ファイルサーバー・クラスターコア・サービスなど</small> <button class="tbtn js-register" title="Hyper-V だけに作成した VM をクラスターに登録します">仮想マシンをクラスターに登録…</button><b class="s1cnt" id="sn-res">…</b></h2><div class="js-roles"></div>
     </section>
     <section id="tab-sstorage" class="pg s1" hidden>
       <h2>クラスター共有ボリューム (CSV) <button class="primary js-newvol">+ ボリュームの作成</button> <button class="js-refresh">↻ 更新</button></h2><div id="s-csvs"><div class="empty loading">読み込み中…</div></div>
@@ -83,7 +85,7 @@
         <div class="sl">仮想スイッチ <button class="tbtn js-newvsw">+ 仮想スイッチを作成</button></div><div id="vswitches"></div></div>
     </section>
     <section id="tab-roles" class="pg" hidden>
-      <div class="v3head"><h2>クラスターの役割 (VM 以外)</h2><span class="legend">仮想マシン以外のクラスター グループ (クラスターコア・ファイルサーバー・汎用サービスなど) と、その所有ノード・リソース。</span></div>
+      <div class="v3head"><h2>クラスターの役割</h2><button class="tbtn js-register" title="Hyper-V だけに作成した VM をクラスターに登録します">仮想マシンをクラスターに登録…</button><span class="legend">クラスター グループ (仮想マシン・クラスターコア・ファイルサーバー・汎用サービスなど) と、その所有ノード・リソース。</span></div>
       <div class="js-roles"></div>
     </section>
     <section id="tab-dns" class="pg" hidden>
@@ -99,6 +101,7 @@
       <div id="sdn-kinds"></div>
     </section>
     <section id="tab-consistency" class="pg" hidden></section>
+    <section id="tab-images" class="pg" hidden></section>
     <section id="tab-oplog" hidden>
       <h2>操作ログ (変更操作と実行した PowerShell) <button id="oplog-reload">↻ 再読み込み</button></h2>
       <div id="oplog-list"></div>
@@ -150,6 +153,9 @@
 <script src="moc.js"></script>
 <script src="consistency.js"></script>
 <script src="hydration.js"></script>
+<script src="tree.js"></script>
+<script src="settings.js"></script>
+<script src="images.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

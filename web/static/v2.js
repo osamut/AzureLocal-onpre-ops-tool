@@ -282,7 +282,7 @@ function locate(d, on) {
 }
 function items(T) {
   switch (T.t) {
-    case "cluster": return [["仮想マシンを作成…", newVM], ["仮想スイッチを作成…", newVSwitch], ["ボリュームを作成…", newVolume], SEP, ["今すぐ更新", refresh]];
+    case "cluster": return [["仮想マシンを作成…", newVM], ["未登録の VM をクラスターに登録…", registerVMs], ["イメージ管理", () => showTab("images")], ["仮想スイッチを作成…", newVSwitch], ["ボリュームを作成…", newVolume], SEP, ["今すぐ更新", refresh]];
     case "node": return [["ここに仮想マシンを作成…", newVM], ["ホスト設定…", () => hostSettings(T.id)], SEP, ["今すぐ更新", refresh]];
     case "vm": {
       const v = findVM(T.id); if (!v) return [];
@@ -293,7 +293,7 @@ function items(T) {
           ["シャットダウン", power(v, "shutdown", "シャットダウン", "Stopping", "Off")], ["電源オフ", power(v, "stop", "電源オフ", "Stopping", "Off")], ["再起動", power(v, "restart", "再起動", "Restarting", "Running")], ["一時停止", power(v, "pause", "一時停止", "Pausing", "Paused")]]
           : [[v.state === "Paused" ? "再開" : "起動", power(v, "start", v.state === "Paused" ? "再開" : "起動", "Starting", "Running")]]),
         SEP, ...others(v.node).map((x) => [`${x} へ${q ? "クイック" : "ライブ"}マイグレーション`, mig(v, x, q)]).filter(() => run || q),
-        SEP, ["設定…", () => vmSettings(v)], ["＋ ディスクを追加…", () => addDisk(v)], SEP, ["Azure Local VM 化… (非公式)", () => hydrateVM(v)], SEP, ["削除", () => deleteVM(v), "d"]];
+        SEP, ["設定…", () => vmSettings(v)], ["＋ ディスクを追加…", () => addDisk(v)], ["複製…", () => cloneVM(v)], ["イメージ化…", () => imageVM(v)], SEP, ["Azure Local VM 化… (非公式)", () => hydrateVM(v)], SEP, ["削除", () => deleteVM(v), "d"]];
     }
     case "vol": case "pool": if (T.t === "vol" && busyVols[base(((D().csvs || []).find((c) => c.name === T.id) || {}).path)]) return [["処理中です…", refresh]]; return [...(T.t === "vol" && !/infrastructure|performancehistory/i.test(T.id) ? [["空き領域の回収 (Optimize-Volume)…", () => maintain("optimize", T.id)], ["容量を変更 (拡張)…", () => resizeVolume(T.id)], ["可変 (シン) に変換…", () => maintain("thin", T.id)], ["仮想ディスクの修復…", () => maintain("repair", T.id)], ["ボリュームを削除…", () => deleteVolume(T.id)]] : []), ["ボリュームを作成…", newVolume], ...(T.t === "pool" ? [["プールの再配置 (Optimize-StoragePool)…", () => maintain("rebalance", "")]] : []), ["今すぐ更新", refresh]];
     case "nodeS": return [];
@@ -366,6 +366,7 @@ document.addEventListener("contextmenu", (e) => {
 $("#refresh").addEventListener("click", refresh);
 document.querySelectorAll(".js-newvol").forEach((b) => b.addEventListener("click", newVolume));
 document.querySelectorAll(".js-newvm").forEach((b) => b.addEventListener("click", newVM));
+document.querySelectorAll(".js-register").forEach((b) => b.addEventListener("click", registerVMs));
 document.querySelectorAll(".js-newvsw").forEach((b) => b.addEventListener("click", newVSwitch));
 {
   const w = $("#vm-w"), apply = () => { document.documentElement.style.setProperty("--vmw", w.value + "px"); if (typeof drawAll === "function") try { drawAll(); } catch (e) {} };

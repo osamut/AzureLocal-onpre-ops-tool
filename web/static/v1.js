@@ -172,7 +172,7 @@ const drawSimple = (() => {
         h("td", {}, diskCell(v)),
         h("td", {}, run ? [`${fmtBps(rd)} / ${fmtBps(wr)}`, spark(hs.rd || [], mx, "#27ae60"), spark(hs.wr || [], mx, "#e67e22")] : "-"),
         h("td", {}, v.nics.length ? v.nics.map(nicCell) : h("div", { class: "sub" }, "-"))]),
-        h("td", { class: "act" }, state.busy[v.id] ? h("span", { class: "muted" }, "処理中…") : vmActions(v, h("button", { onclick: () => addDisk(v) }, "+ ディスク"))));
+        h("td", { class: "act" }, state.busy[v.id] ? h("span", { class: "muted" }, "処理中…") : vmActions(v, h("button", { onclick: () => addDisk(v) }, "+ ディスク"), h("button", { onclick: () => cloneVM(v) }, "複製"))));
     });
     tbl.append(h("colgroup", {}, cols), h("thead", {}, h("tr", {}, ths)), h("tbody", {}, [...pendRows, ...body]));
     fit();
